@@ -142,7 +142,7 @@ export function WeekendWarRoomModal({ events, watches, onRemoveWatch, onWatchAth
       if (!entry.academy && w.academy) entry.academy = cleanAcademyName(w.academy);
       entry.items.push(w);
     });
-    return mergeInitialDuplicateProfiles, consolidateAthleteProfiles, resolveNicknameHit(Array.from(map.values()));
+    return Array.from(map.values());
   }, [watches, resolvedFullNames]);
 
   // Create fast event lookup map so division + tournament title (e.g. "IBJJF Kids") are checked before matching!
@@ -886,7 +886,9 @@ export function UniversalAthleteLookupModal({ events, onClose, onOpenBracket }) 
         const rec = ensureProfile(m.n, m.a);
         if (m.isRosterEntry) continue;
         const gTarget = inferTargetGender(rec.name, rec.events);
-        if (!strictVerifiedAthleteRowMatch(m.n, m.a, m.d, rec.name, rec.academy || m.a, gTarget)) continue;
+        const recIsYouth = rec.events.some(e => e.ag === "YOUTH" || /\b(kids?|youth|teen|junior|pee[- ]?wee|boys|girls|grey|yellow|orange|green)\b/i.test(e.d || ""));
+        if (!strictVerifiedAthleteRowMatch(m.n, m.a, m.d, rec.name, m.isHist ? rec.academy : (rec.academy || m.a), gTarget, { isYouth: recIsYouth, evName: m.ev || "" }) &&
+            !strictVerifiedAthleteRowMatch(m.n, m.a, m.d, rec.name, "", gTarget, { isYouth: recIsYouth, evName: m.ev || "" })) continue;
         const dk = foldStr(m.ev) + "|" + foldStr(m.d) + "|" + m.p;
         if (rec.seen.has(dk)) continue;
         rec.seen.add(dk);
@@ -939,6 +941,16 @@ export function UniversalAthleteLookupModal({ events, onClose, onOpenBracket }) 
       }
     }
 
+    // SYNC_NEW_GYM_FROM_UPCOMING_REG: Reflect athlete's newest registered academy when they switch gyms!
+    for (const r of regHits) {
+      if (r.n && r.a && r.a !== "Independent" && !isUmbrellaAcademyName(r.a)) {
+        const pk = makeFastKey(r.n);
+        const hitRec = map.get(pk);
+        if (hitRec && !hitRec.claimed && foldStr(hitRec.name) === foldStr(r.n)) {
+          hitRec.academy = cleanAcademyName(r.a);
+        }
+      }
+    }
     const list = consolidateAthleteProfiles(Array.from(map.values()).filter(p => (p.g + p.s + p.b + (p.histCount || 0)) > 0 || p.claimed || p.proTitles || p.nickVerified));
     const rankFn = (p) => {
       const pnf = foldStr((p.name || "") + " " + (p.nickname || ""));
@@ -946,7 +958,7 @@ export function UniversalAthleteLookupModal({ events, onClose, onOpenBracket }) 
       return qTerms.every(t => pnf.includes(t)) || matchesYouthInitial(p.name || "", debouncedQ) ? 2 : 1;
     };
     return list.sort((a, b) => (rankFn(b) - rankFn(a)) || ((b.g * 9 + b.s * 3 + b.b + Math.min(25, b.histCount || 0)) - (a.g * 9 + a.s * 3 + a.b + Math.min(25, a.histCount || 0)))).slice(0, 12);
-  }, [debouncedQ, podShards, gymShards, matchingGyms, topGymBucket, claimedBios]);
+  }, [debouncedQ, podShards, gymShards, matchingGyms, topGymBucket, claimedBios, regHits]);
 
   const openFollow = (nm, ac, ev, div) => {
     document.activeElement?.blur?.();

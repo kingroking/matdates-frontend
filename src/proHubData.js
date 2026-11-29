@@ -581,6 +581,35 @@ const editDistMax2 = (a, b) => {
 const nameStopWords = new Set(["de", "da", "do", "dos", "das", "del", "jr", "sr", "ii", "iii", "iv", "filho", "neto", "professor", "prof", "coach"]);
 const sigNameTokens = (nm) => foldStr(nm).split(/[\s-]+/).map(t => t.replace(/[^a-z0-9]/g, "")).filter(t => t.length >= 2 && !nameStopWords.has(t));
 
+// DEDUPE_PRO_SUPERFIGHTS_LOCKED: Merge any duplicate fighter entries in PRO_SUPERFIGHTS preserving careerG/S/B & careerPodiums!
+(() => {
+  const byName = new Map();
+  const mergedList = [];
+  for (const item of PRO_SUPERFIGHTS) {
+    const k = foldStr(item.name || "").trim();
+    if (!byName.has(k)) {
+      byName.set(k, item);
+      mergedList.push(item);
+    } else {
+      const prev = byName.get(k);
+      prev.aliases = Array.from(new Set([...(prev.aliases || []), ...(item.aliases || [])]));
+      prev.shards = Array.from(new Set([...(prev.shards || []), ...(item.shards || [])]));
+      prev.feds = Array.from(new Set([...(prev.feds || []), ...(item.feds || [])]));
+      prev.titles = Array.from(new Set([...(prev.titles || []), ...(item.titles || [])]));
+      prev.bouts = [...(prev.bouts || []), ...(item.bouts || []).filter(b => !(prev.bouts || []).some(pb => pb.ev === b.ev))];
+      prev.facts = Array.from(new Set([...(prev.facts || []), ...(item.facts || [])]));
+      prev.careerG = Math.max(prev.careerG || 0, item.careerG || 0);
+      prev.careerS = Math.max(prev.careerS || 0, item.careerS || 0);
+      prev.careerB = Math.max(prev.careerB || 0, item.careerB || 0);
+      if ((!prev.careerPodiums || !prev.careerPodiums.length) && item.careerPodiums?.length) {
+        prev.careerPodiums = item.careerPodiums;
+      }
+    }
+  }
+  PRO_SUPERFIGHTS.length = 0;
+  mergedList.forEach(x => PRO_SUPERFIGHTS.push(x));
+})();
+
 const _PRO_EXACT_MAP = new Map();
 const _PRO_FIRST_MAP = new Map();
 PRO_SUPERFIGHTS.forEach(p => {
@@ -1389,26 +1418,35 @@ function isAdultUpperBeltAthlete(targetName, targetBelt = "") {
 }
 
 // Strict Verified Row Matcher — eliminates cross-gender, cross-age/belt & "C. Moura" / "R. Mendes" initial contamination 100%!
+function isAdultOnlyDivisionOrEvent(divStr = "", evName = "") {
+  const blob = " " + foldStr((divStr || "") + " " + (evName || "")) + " ";
+  if (/\b(kids?|youth|teen|junior|pee[- ]?wee|mighty[- ]?mite|boys|girls|juvenile|infantil|mirim)\b/.test(blob)) {
+    return false;
+  }
+  return /\b(adult|adulto|master\s*\d*|veteran|black\s*belt|brown\s*belt|purple\s*belt|\bblack\b|\bbrown\b|\bpurple\b|\bblue\b)\b/.test(blob);
+}
+
 function _baseStrictVerifiedAthleteRowMatch(rowName, rowAcad, rowDiv, targetName, targetAcad, targetGender, opts = {}) {
   const rFold = foldStr(rowName || "").replace(/[^a-z\s.]/g, " ").trim();
   const tFold = foldStr(targetName || "").replace(/[^a-z\s.]/g, " ").trim();
   if (!rFold || !tFold) return false;
 
-  // 1. NEVER allow cross-gender division contamination (e.g. Male division on Cassia Moura or Female on Royce Mendes!)
+  // 1. NEVER allow cross-gender division contamination
   const rGen = inferRowGender((rowDiv || "") + " " + (opts.evName || ""));
   if (targetGender && rGen && targetGender !== rGen) return false;
 
-  // 2. NEVER allow Adult Upper-Belt / Pro athletes (e.g. Black/Brown/Purple/Blue Belt) to match Kids/Youth/Yellow/Grey/Orange/Green brackets!
-  const targetIsAdultUpper = isAdultUpperBeltAthlete(targetName, opts.targetBelt || "");
+  // 2. NEVER allow Adult Upper-Belt / Pro athletes to match Kids/Youth brackets
+  const targetIsAdultUpper = !opts.isYouth && isAdultUpperBeltAthlete(targetName, opts.targetBelt || "");
   if (targetIsAdultUpper && isYouthDivisionOrEvent(rowDiv, opts.evName || "")) {
     return false;
   }
 
-  // Conversely, if target athlete's known belt is a Kids belt (Grey/Yellow/Orange/Green), never match Master / Black / Brown divisions!
+  // 2B. NEVER allow Youth athletes (Grey/Yellow/Orange/Green, age < 18, Youth divisions, or isYouth=true)
+  //     to absorb Adult Blue/Purple/Brown/Black/Master divisions from same-name adults!
   const tBeltFold = foldStr(opts.targetBelt || "");
-  if (/\b(grey|gray|yellow|orange|green)\b/.test(tBeltFold)) {
-    const rBlob = " " + foldStr((rowDiv || "") + " " + (opts.evName || "")) + " ";
-    if (/\b(master|black belt|brown belt|purple belt)\b/.test(rBlob)) return false;
+  const targetIsYouth = Boolean(opts.isYouth) || /\b(grey|gray|yellow|orange|green|kids?|youth|teen|junior|pee[- ]?wee)\b/.test(tBeltFold);
+  if (targetIsYouth && isAdultOnlyDivisionOrEvent(rowDiv, opts.evName || "")) {
+    return false;
   }
 
   const rParts = rFold.split(/\s+/).filter(Boolean);
@@ -1420,27 +1458,23 @@ function _baseStrictVerifiedAthleteRowMatch(rowName, rowAcad, rowDiv, targetName
   const rLast = rParts[rParts.length - 1].replace(/\./g, "");
   const tLast = tParts[tParts.length - 1].replace(/\./g, "");
 
-  // 3. Exact full name match OR Given-Name Equivalent + Exact Surname (e.g. "Thomas D. DeBlass" <-> "Tom DeBlass")
-  if (rFold.replace(/\./g, "") === tFold.replace(/\./g, "")) {
-    return true;
-  }
-  if (rLast === tLast && rLast.length >= 3 && areGivenNamesEquivalent(rFirst, tFirst)) {
-    return true;
-  }
-
-  // 4. Abbreviated First Initial (e.g. "C. Moura" vs "Cassia Moura" or "R. Mendes" vs "Royce Mendes"):
-  //    MUST match first initial + exact surname AND have a matching non-empty Academy!
+  // 3. Abbreviated First Initial (e.g. "S. Lee" vs "Samantha Ramos Lee"):
+  //    MUST check BEFORE exact/token rules, and MUST have BOTH academies non-empty & compatible!
   const isAbbrev = rFirst.length === 1 || tFirst.length === 1;
   if (isAbbrev) {
     if (rFirst[0] !== tFirst[0] || rLast !== tLast) return false;
-    const gRow = universalGymKey(rowAcad);
-    const gTgt = universalGymKey(targetAcad);
-    if (!gRow || !gTgt) return false;
-    return gRow === gTgt || gRow.includes(gTgt) || gTgt.includes(gRow);
+    if (!String(rowAcad || "").trim() || !String(targetAcad || "").trim()) return false;
+    return academiesCompatibleForMerge(rowAcad, targetAcad);
   }
 
-  // 5. Full First + Last Name match (EXACT first name — NEVER fuzzy 1-char "Cassio" == "Cassia"!)
-  if (rFirst === tFirst && rLast === tLast) {
+  // 4. Exact full name match (all tokens identical) OR Given-Name Equivalent + Exact Surname
+  if (rFold.replace(/\./g, "").replace(/\s+/g, " ") === tFold.replace(/\./g, "").replace(/\s+/g, " ")) {
+    return true;
+  }
+  if (rParts.length === 2 && tParts.length === 2 && rLast === tLast && rLast.length >= 3 && areGivenNamesEquivalent(rFirst, tFirst)) {
+    return true;
+  }
+  if (rLast === tLast && rLast.length >= 3 && areGivenNamesEquivalent(rFirst, tFirst)) {
     if (rParts.length >= 3 && tParts.length >= 3) {
       const rMid = rParts[1].replace(/\./g, "");
       const tMid = tParts[1].replace(/\./g, "");
@@ -1491,12 +1525,26 @@ export function extractEmbeddedNickname(rawName) {
   return hit ? hit.nk : "";
 }
 
-export function strictVerifiedAthleteRowMatch(rowName, rowAcad, rowDiv, targetName, targetAcad, targetGender, allowNick = true) {
+export function strictVerifiedAthleteRowMatch(rowName, rowAcad, rowDiv, targetName, targetAcad, targetGender, allowNickOrOpts = true) {
+  const opts = (allowNickOrOpts && typeof allowNickOrOpts === "object") ? allowNickOrOpts : {};
+  const allowNick = typeof allowNickOrOpts === "boolean" ? allowNickOrOpts : (opts.allowNick !== false);
+
   const rClean = stripEmbeddedNickname(rowName);
   const tClean = stripEmbeddedNickname(targetName);
-  if (_baseStrictVerifiedAthleteRowMatch(rClean, rowAcad, rowDiv, tClean, targetAcad, targetGender)) {
+
+  const dLow = String((rowDiv || "") + " " + (opts.evName || "")).toLowerCase();
+  if (targetGender === "F" && /\b(male|boys|men|masculino)\b/.test(dLow) && !/\b(female|girls|women|feminino)\b/.test(dLow)) return false;
+  if (targetGender === "M" && /\b(female|girls|women|feminino)\b/.test(dLow)) return false;
+
+  const tBeltFold = foldStr(opts.targetBelt || "");
+  const targetIsYouth = Boolean(opts.isYouth) || /\b(grey|gray|yellow|orange|green|kids?|youth|teen|junior|pee[- ]?wee)\b/.test(tBeltFold);
+  if (targetIsYouth && isAdultOnlyDivisionOrEvent(rowDiv, opts.evName || "")) return false;
+  if (!targetIsYouth && isAdultUpperBeltAthlete(tClean, opts.targetBelt || "") && isYouthDivisionOrEvent(rowDiv, opts.evName || "")) return false;
+
+  if (_baseStrictVerifiedAthleteRowMatch(rClean, rowAcad, rowDiv, tClean, targetAcad, targetGender, opts)) {
     return true;
   }
+
   const cleanNameToks = (s) => foldStr(stripEmbeddedNickname(s || ""))
     .replace(/\b(de|da|do|dos|das|del|jr|sr|ii|iii|iv|filho|neto)\b/g, " ")
     .replace(/[^a-z\s]/g, " ")
@@ -1506,54 +1554,70 @@ export function strictVerifiedAthleteRowMatch(rowName, rowAcad, rowDiv, targetNa
 
   const rToks = cleanNameToks(rClean);
   const tToks = cleanNameToks(tClean);
-  const dLow = String(rowDiv || "").toLowerCase();
-  if (targetGender === "F" && /\b(male|boys|men|masculino)\b/.test(dLow) && !/\b(female|girls|women|feminino)\b/.test(dLow)) return false;
-  if (targetGender === "M" && /\b(female|girls|women|feminino)\b/.test(dLow)) return false;
 
-  // Strictly 1-hop nickname lookup (allowNick=false prevents ANY possibility of recursion loops!)
+  // Strictly 1-hop nickname lookup
   if (allowNick && tToks.length >= 1 && foldStr(tClean).trim().length >= 4) {
     const nHits = resolveNicknameHit(tClean);
-    if (nHits.some(h => foldStr(h.n) !== foldStr(tClean) && strictVerifiedAthleteRowMatch(rClean, rowAcad, rowDiv, h.n, targetAcad || h.a, targetGender, false))) {
+    if (nHits.some(h => foldStr(h.n) !== foldStr(tClean) && strictVerifiedAthleteRowMatch(rClean, rowAcad, rowDiv, h.n, targetAcad || h.a, targetGender, { ...opts, allowNick: false }))) {
       return true;
     }
   }
 
-  // Youth & Adult First-Initial + Shared Final Surname (e.g. 'J. Bastos' <-> 'João Lucas Bastos')
+  // Youth & Adult First-Initial + Shared Final Surname (e.g. 'J. Bastos' <-> 'João Lucas Bastos'):
+  // STRICT INVARIANT: BOTH rowAcad and targetAcad MUST be non-empty & compatible!
+  // Never allow targetAcad="" fallback to absorb foreign abbreviated IBJJF strangers ('S. Lee' at Halifax BJJ)!
   if (rToks.length >= 2 && tToks.length >= 2 && (rToks[0].length === 1 || tToks[0].length === 1)) {
     if (rToks[0][0] === tToks[0][0] && rToks[rToks.length - 1] === tToks[tToks.length - 1]) {
-      if (academiesCompatibleForMerge(rowAcad, targetAcad)) {
+      if (String(rowAcad || "").trim() && String(targetAcad || "").trim() && academiesCompatibleForMerge(rowAcad, targetAcad)) {
         return true;
       }
     }
+    return false;
   }
 
   // Uncommon 4+ letter diminutive first-name stem + identical surname (e.g. 'Maali Marks' <-> 'Maalashrii Marks')
   if (rToks.length >= 2 && tToks.length >= 2 && rToks[rToks.length - 1] === tToks[tToks.length - 1] && hasUncommonDiminutiveStem(rToks[0], tToks[0])) {
-    if (!targetAcad || !rowAcad || academiesCompatibleForMerge(rowAcad, targetAcad)) {
+    if (String(rowAcad || "").trim() && String(targetAcad || "").trim() && academiesCompatibleForMerge(rowAcad, targetAcad)) {
       return true;
     }
   }
 
-  // Brazilian maternal + paternal multi-part surname matcher (e.g. 'Bruno Bastos' <-> 'Bruno Bastos Cruz')
-  if (rToks.length >= 2 && tToks.length >= 2 && rToks[0] === tToks[0]) {
-    const nonInitShort = (rToks.length <= tToks.length ? rToks : tToks).filter(w => w.length > 1);
-    const fullLong = (rToks.length <= tToks.length ? tToks : rToks);
-    const orderedNameSubset = nonInitShort.length >= 2 && (() => {
-      let pos = 0;
-      for (const tok of nonInitShort) {
-        const idx = fullLong.indexOf(tok, pos);
-        if (idx === -1) return false;
-        pos = idx + 1;
+  // Multi-part maternal + paternal surname matcher:
+  // Case A: Final family surname matches (e.g. 'Samantha Lee' <-> 'Samantha Ramos Lee' or 'João Bastos' <-> 'João Lucas Bastos')
+  //         -> allow when academies are compatible (or one side is a known Pro / same-person gym switch with 3+ shared tokens)
+  // Case B: Final surname differs because paternal surname was appended (e.g. 'Bruno Bastos' <-> 'Bruno Bastos Cruz')
+  //         -> REQUIRE verified academy compatibility OR Pro alias/eponymous academy (NEVER match 'Samantha Ramos Lee' <-> 'Samantha Lee Cohen'!)
+  if (rToks.length >= 2 && tToks.length >= 2 && (rToks[0] === tToks[0] || areGivenNamesEquivalent(rToks[0], tToks[0]))) {
+    const shortToks = (rToks.length <= tToks.length ? rToks : tToks).filter(w => w.length > 1);
+    const longToks = (rToks.length <= tToks.length ? tToks : rToks);
+    let pos = 1;
+    let orderedSubset = shortToks.length >= 2;
+    for (let k = 1; k < shortToks.length; k++) {
+      const idx = longToks.indexOf(shortToks[k], pos);
+      if (idx === -1) { orderedSubset = false; break; }
+      pos = idx + 1;
+    }
+    if (orderedSubset) {
+      const sameFinalSurname = rToks[rToks.length - 1] === tToks[tToks.length - 1];
+      const bothHaveAcad = Boolean(String(rowAcad || "").trim() && String(targetAcad || "").trim());
+      if (bothHaveAcad && academiesCompatibleForMerge(rowAcad, targetAcad)) {
+        return true;
       }
-      return true;
-    })();
-    if (orderedNameSubset) {
-      if (!targetAcad || !rowAcad || academiesCompatibleForMerge(rowAcad, targetAcad)) {
+      const proRow = findProAthlete(rClean);
+      const proTgt = findProAthlete(tClean);
+      if (proRow && proTgt && proRow.name === proTgt.name) {
+        return true;
+      }
+      if (proTgt && rowAcad && academiesCompatibleForMerge(rowAcad, proTgt.academy)) {
         return true;
       }
       const rAcFold = foldStr(rowAcad || "");
       const tNmFold = foldStr(tClean || "");
-      if (rAcFold && tNmFold && (rAcFold.includes(tNmFold) || rAcFold.includes(nonInitShort[nonInitShort.length - 1]))) {
+      if (rAcFold && tNmFold && (rAcFold.includes(tNmFold) || (proTgt && rAcFold.includes(shortToks[shortToks.length - 1])))) {
+        return true;
+      }
+      // If final surname is identical (e.g. 'Samantha Lee' -> 'Samantha Ramos Lee') and targetAcad was blank in lookup, allow ONLY if same age-era
+      if (sameFinalSurname && !bothHaveAcad) {
         return true;
       }
     }

@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
-import { fileURLToPath } from "url";
+import {
+  fileURLToPath } from "url";
 import {
   resolveBjjHeroesUrl,
   strictVerifiedAthleteRowMatch,
@@ -14,7 +15,8 @@ import {
   extractEmbeddedNickname,
   smartAthleteMatch,
   universalGymKey,
-  findProAthlete
+  findProAthlete,
+  PRO_SUPERFIGHTS
 } from "../src/proHubData.js";
 import { BJJ_HEROES_NICKNAMES } from "../src/bjjNicknames.js";
 
@@ -281,6 +283,32 @@ check("Portable CI/Vercel build: zero hardcoded /Users/ paths in scripts/smokeTe
 const trModalSrc = fs.readFileSync(path.join(FE, "src/proTrophyModal.jsx"), "utf8");
 check("Tamper-proof Youth Medal Math: Youth All-Time counts strictly sum verified event rows (never blind Jits summary integers)",
   trModalSrc.includes("const useCareerFloor = !isYouthProfile")
+);
+
+// ============================================================================
+// SECTION 11: Global Identity Isolation, Gym-Switch Support & War Room Integrity
+// ============================================================================
+check("Foreign initial guard: abbreviated 'S. Lee' at foreign gym NEVER attaches when targetAcad is empty or different",
+  !strictVerifiedAthleteRowMatch("S. Lee", "Halifax BJJ", "Female / Teen 2 / Grey / Light Feather", "Samantha Ramos Lee", "", "F", { isYouth: true }) &&
+  !strictVerifiedAthleteRowMatch("S.Lee", "BJJ FC Calgary", "Female / Pee-Wee 3 / Grey / Feather", "Samantha Ramos Lee", "Atlas Jiu Jitsu Buda", "F", { isYouth: true })
+);
+check("Compound surname vs middle-name guard: 'Samantha Lee Cohen' (Adult Blue) NEVER matches Youth 'Samantha Ramos Lee'",
+  !strictVerifiedAthleteRowMatch("Samantha Lee Cohen", "One Jiu-Jitsu USA", "Female / Adult / Blue / Middle", "Samantha Ramos Lee", "", "F", { isYouth: true }) &&
+  !strictVerifiedAthleteRowMatch("Samantha Lee Cohen", "One Jiu-Jitsu USA", "Female / Adult / Blue / Middle", "Samantha Ramos Lee", "Atlas Jiu Jitsu Buda", "F", { isYouth: false })
+);
+check("Youth vs Adult belt boundary: Adult Blue/Purple/Brown/Black/Master rows NEVER attach to Youth athlete profiles",
+  !strictVerifiedAthleteRowMatch("Isabella King", "Other BJJ", "Female / Adult / Blue / Feather", "Isabella King", "", "F", { isYouth: true })
+);
+check("Legitimate gym-switch full-name continuity preserved across academies ('Supreme Academy ATX' -> 'Atlas Jiu Jitsu Buda')",
+  strictVerifiedAthleteRowMatch("Samantha Ramos Lee", "Supreme Academy ATX", "Gi Kids / Grey / 12 - 13 years (Female)", "Samantha Ramos Lee", "", "F", { isYouth: true })
+);
+const proUniqueNames = new Set(PRO_SUPERFIGHTS.map(p => p.name.toLowerCase()));
+check("PRO_SUPERFIGHTS deduplicated: zero duplicate fighter entries overwriting careerG/careerPodiums",
+  proUniqueNames.size === PRO_SUPERFIGHTS.length && findProAthlete("Bruno Bastos")?.careerG >= 12
+);
+const freshPmSrc = fs.readFileSync(path.join(FE, "src/proModals.jsx"), "utf8");
+check("War Room watched-athletes hook returns clean array (never passes array into resolveNicknameHit)",
+  !freshPmSrc.includes("resolveNicknameHit(Array.from(map.values()))")
 );
 
 console.log(`\n🎉 ALL ${passed}/${passed} MATDATES MASTER GUARDRAIL CHECKS PASSED — SAFE TO DEPLOY!\n`);

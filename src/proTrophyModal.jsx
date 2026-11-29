@@ -862,21 +862,30 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
         const exactHit = rawItems.find(it => foldStr(it.n) === foldStr(nm) && it.a);
         if (exactHit) resolvedAcad = exactHit.a;
       }
+      const prelimYouth = !proSeed && (
+        (cached?.jitsUrl && String(cached.jitsUrl).toLowerCase().includes("jits.gg")) ||
+        (cached?.age && Number(cached.age) > 0 && Number(cached.age) < 18) ||
+        /\b(grey|gray|yellow|orange|green|kids?|youth|teen|junior|pee[- ]?wee)\b/i.test(cached?.belt || "") ||
+        rawItems.some(it => foldStr(it.n) === foldStr(nm) && (it.ag === "YOUTH" || /\b(kids?|youth|teen|junior|pee[- ]?wee|boys|girls|grey|yellow|orange|green)\b/i.test(it.d || "")))
+      );
       const seen = new Set(), out = [];
       passedEvs.forEach(pe => {
-        if (!strictVerifiedAthleteRowMatch(pe.n || nm, pe.a || resolvedAcad, pe.d, nm, resolvedAcad, resolvedGen)) return;
+        const mOpts = { isYouth: prelimYouth, targetBelt: cached?.belt || "", evName: pe.ev || "" };
+        if (!strictVerifiedAthleteRowMatch(pe.n || nm, pe.a || resolvedAcad, pe.d, nm, resolvedAcad, resolvedGen, mOpts)) return;
         const dk = foldStr(pe.ev) + "|" + foldStr(pe.d) + "|" + pe.p;
         if (!seen.has(dk)) { seen.add(dk); out.push(pe); }
       });
       rawItems.forEach(it => {
         if (it.isEventSummary || it.isRosterEntry) return;
-        if (!strictVerifiedAthleteRowMatch(it.n, it.a, it.d, nm, resolvedAcad, resolvedGen) && !strictVerifiedAthleteRowMatch(it.n, it.a, it.d, nm, "", resolvedGen)) return;
+        const mOpts = { isYouth: prelimYouth, targetBelt: cached?.belt || "", evName: it.ev || "" };
+        if (!strictVerifiedAthleteRowMatch(it.n, it.a, it.d, nm, resolvedAcad, resolvedGen, mOpts) && !strictVerifiedAthleteRowMatch(it.n, it.a, it.d, nm, "", resolvedGen, mOpts)) return;
         const dk = foldStr(it.ev) + "|" + foldStr(it.d) + "|" + it.p;
         if (seen.has(dk)) return;
         seen.add(dk);
         out.push(it);
-        if (!resolvedAcad && it.a) resolvedAcad = it.a;
       });
+      const sortedNewest26 = sortPodiumsNewestFirst(out, 2026);
+      if (!knownAcad && sortedNewest26[0]?.a) resolvedAcad = sortedNewest26[0].a;
       const gTot = out.reduce((a, x) => a + (x.mg !== undefined ? Number(x.mg) : (Number(x.p) === 1 ? 1 : 0)), 0);
       const sTot = out.reduce((a, x) => a + (x.ms !== undefined ? Number(x.ms) : (Number(x.p) === 2 ? 1 : 0)), 0);
       const bTot = out.reduce((a, x) => a + (x.mb !== undefined ? Number(x.mb) : (Number(x.p) >= 3 ? 1 : 0)), 0);
@@ -885,13 +894,14 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
       return out.length;
     };
 
-    const applyHistArrays = (arrays) => {
+    const applyHistArrays = (arrays, youthFlag = false) => {
       if (cancelled) return 0;
       const seenH = new Set(), outH = [];
       [...passedHist, ...arrays.flat()].forEach(it => {
         if (!it) return;
-        const sameExactOrPriorSchool = strictVerifiedAthleteRowMatch(it.n || nm, it.a, it.d, nm, knownAcad, seedGender) ||
-          strictVerifiedAthleteRowMatch(it.n || nm, it.a, it.d, nm, "", seedGender);
+        const hOpts = { isYouth: youthFlag, targetBelt: cached?.belt || bio?.belt || "", evName: it.ev || "" };
+        const sameExactOrPriorSchool = strictVerifiedAthleteRowMatch(it.n || nm, it.a, it.d, nm, knownAcad, seedGender, hOpts) ||
+          strictVerifiedAthleteRowMatch(it.n || nm, it.a, it.d, nm, "", seedGender, hOpts);
         if (!sameExactOrPriorSchool) return;
         if (/black/i.test(bio?.belt || "") && /\b(white|blue|grey|gray|yellow|orange|green)\b/i.test(it.d || "") && Number(it.yr || 2018) >= 2022) return;
         const dk = foldStr(it.ev) + "|" + foldStr(it.d) + "|" + it.p;
@@ -912,8 +922,14 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
             getCachedShardItems(db, collection, query, where, getDocs, "__a2_" + bkts[0] + "__"),
             getCachedShardItems(db, collection, query, where, getDocs, "__alltime_a2_" + bkts[0] + "__")
           ]);
+          const isYouthDetected = !proSeed && (
+            (cached?.jitsUrl && String(cached.jitsUrl).toLowerCase().includes("jits.gg")) ||
+            (cached?.age && Number(cached.age) > 0 && Number(cached.age) < 18) ||
+            /\b(grey|gray|yellow|orange|green|kids?|youth|teen|junior|pee[- ]?wee)\b/i.test(cached?.belt || "") ||
+            (p0 || []).some(it => foldStr(it.n) === foldStr(nm) && (it.ag === "YOUTH" || /\b(kids?|youth|teen|junior|pee[- ]?wee|boys|girls|grey|yellow|orange|green)\b/i.test(it.d || "")))
+          );
           const c26 = apply2026Arrays([p0]);
-          const cHist = applyHistArrays([h0]);
+          const cHist = applyHistArrays([h0], isYouthDetected);
           if (c26 + cHist > 0 || bkts.length === 1) {
             if (!cancelled) setMedalsLoading(false);
           }
@@ -924,7 +940,7 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
               Promise.all(rest.map(b => getCachedShardItems(db, collection, query, where, getDocs, "__alltime_a2_" + b + "__")))
             ]);
             apply2026Arrays([p0, ...restP]);
-            applyHistArrays([h0, ...restH]);
+            applyHistArrays([h0, ...restH], isYouthDetected);
           }
         }
       } catch {} finally {
@@ -935,6 +951,16 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
     // Wave 2 Deferred Background: Ranks, Coached Squad, Watcher Count & Promoter Bouts (never blocks medal shards!)
     const bgTimer = setTimeout(() => {
       if (cancelled) return;
+      // LATEST_UPCOMING_REG_GYM_SYNC: If athlete has an active upcoming registration at a new local academy, surface their current gym!
+      if (bkts.length > 0 && !cached?.ownerUid) {
+        getCachedShardItems(db, collection, query, where, getDocs, "__r2_" + bkts[0] + "__").then(rItems => {
+          if (cancelled) return;
+          const exactReg = (rItems || []).find(r => foldStr(r.n) === foldStr(nm) && r.a && r.a !== "Independent");
+          if (exactReg) {
+            setCnt(prev => ({ ...prev, acad: cleanAcademyName(exactReg.a) }));
+          }
+        }).catch(() => {});
+      }
       Promise.all(bkts.slice(0, 3).map(b => getCachedShardItems(db, collection, query, where, getDocs, "__f2_" + b + "__"))).then(arrays => {
         if (cancelled) return;
         const fHits = [], seenF = new Set();
