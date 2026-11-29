@@ -136,16 +136,31 @@ export const PRO_SUPERFIGHTS = [
   },
   {
     name: "Tom DeBlass", aliases: ["thomas david deblass", "thomas deblass", "thomas d. deblass", "thomas d deblass", "tom de blass"], shards: ["de", "th", "to"],
-    academy: "Ocean County BJJ (Tom DeBlass)", belt: "5th Degree Black Belt", rec: "3x ADCC North American Trials Winner • IBJJF World & Pan No-Gi Champion • UFC/Bellator Vet", feds: ["ADCC", "IBJJF"],
-    careerG: 7, careerS: 1, careerB: 3,
-    titles: ["🥇 3x ADCC North American Trials Champion (2009, 2014, 2016)", "🥇 IBJJF Pan No-Gi Adult Black Belt Ultra-Heavy Champion (2013)", "🥇 IBJJF World No-Gi Master Black Belt Open Class Champion (2015)", "🥋 Founder — Ocean County BJJ & Tom DeBlass Association"],
+    academy: "Ocean County BJJ (Tom DeBlass)", belt: "5th Degree Black Belt", rec: "3x ADCC North American Trials Winner • 2x IBJJF World No-Gi Champion • IBJJF Pan & Pan No-Gi Champion • UFC/Bellator Vet", feds: ["ADCC", "IBJJF"],
+    careerG: 12, careerS: 0, careerB: 4,
+    titles: [
+      "🥇 3x ADCC North American Trials Champion (2009, 2014, 2016)",
+      "🥇 ADCC American National Pro Absolute Champion (2016) & ADCC NY Superfight Champion (2014)",
+      "🥇 IBJJF World No-Gi Champion (2015 Black Belt Master 1 Absolute • 2007 Brown Belt)",
+      "🥇 IBJJF Pan No-Gi Black Belt Ultra-Heavy Champion (2013) & IBJJF Pan Gi Champion (2008)",
+      "🥇 Grapplers Quest Worlds Expert & U.S. National Champion (2013)"
+    ],
     careerPodiums: [
       { ev: "ADCC North American Trials 2016", d: "+99kg Champion", p: 1, f: "ADCC", yr: 2016 },
-      { ev: "ADCC North American Trials 2014", d: "+99kg Champion", p: 1, f: "ADCC", yr: 2014 },
-      { ev: "ADCC North American Trials 2009", d: "-99kg Champion", p: 1, f: "ADCC", yr: 2009 }
+      { ev: "ADCC American Nationals 2016", d: "Pro Absolute Champion", p: 1, f: "ADCC", yr: 2016 },
+      { ev: "ADCC North American Trials 2014", d: "-99kg Champion", p: 1, f: "ADCC", yr: 2014 },
+      { ev: "ADCC NY Superfight 2014", d: "Heavyweight Superfight Champion", p: 1, f: "ADCC", yr: 2014 },
+      { ev: "Professional Grappling League 2014", d: "Super-Fight Heavyweight Winner", p: 1, f: "PRO", yr: 2014 },
+      { ev: "Grapplers Quest Worlds 2013", d: "Expert Division Champion", p: 1, f: "PRO", yr: 2013 },
+      { ev: "Grapplers Quest U.S. Nationals 2013", d: "Expert Heavyweight Champion", p: 1, f: "PRO", yr: 2013 },
+      { ev: "ADCC North American Trials 2009", d: "-99kg Champion", p: 1, f: "ADCC", yr: 2009 },
+      { ev: "World IBJJF Jiu-Jitsu No-Gi Championship 2009", d: "Male / Adult / Black / Ultra-Heavy", p: 3, f: "IBJJF", yr: 2009 },
+      { ev: "Pan IBJJF Jiu-Jitsu Championship 2008", d: "Male / Adult / Brown / Super-Heavy", p: 1, f: "IBJJF", yr: 2008 },
+      { ev: "World IBJJF Jiu-Jitsu No-Gi Championship 2007", d: "Male / Adult / Brown / Ultra-Heavy", p: 1, f: "IBJJF", yr: 2007 },
+      { ev: "World IBJJF Jiu-Jitsu Championship 2007", d: "Male / Adult / Brown / Ultra-Heavy", p: 3, f: "IBJJF", yr: 2007 }
     ],
     bouts: [
-      { ev: "Fight 2 Win / KASAI Pro SuperFights", org: "F2W / KASAI", res: "🏆 Multi-Time Main Event Heavyweight Winner", sub: "Half-Guard Sweep, Guillotine & Leg Locks" }
+      { ev: "ADCC / Fight 2 Win / KASAI Pro SuperFights", org: "ADCC / F2W / KASAI", res: "🏆 Def. Renato 'Babalu' Sobral, Ricco Rodriguez & Multi-Time Main Event Winner", sub: "Half-Guard Sweep, Guillotine & Footlocks" }
     ],
     facts: ["Black belt under Ricardo Almeida, UFC & Bellator veteran, founder of Ocean County BJJ in Forked River, NJ, and head coach to elite grapplers including Garry Tonon."]
   },

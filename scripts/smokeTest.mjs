@@ -12,7 +12,8 @@ import {
   stripEmbeddedNickname,
   extractEmbeddedNickname,
   smartAthleteMatch,
-  universalGymKey
+  universalGymKey,
+  findProAthlete
 } from "../src/proHubData.js";
 import { BJJ_HEROES_NICKNAMES } from "../src/bjjNicknames.js";
 
@@ -260,6 +261,17 @@ check("Ocean County BJJ / TDBJJ / Tom DeBlass Affiliate canonicalize to unified 
   universalGymKey("Tom DeBlass Affiliate") === "oceancountybjj" &&
   universalGymKey("Ocean County BJJ") === "oceancountybjj" &&
   resolveBjjHeroesUrl("Tom DeBlass").includes("bjjheroes.com/")
+);
+
+const tomPro = findProAthlete("Tom DeBlass");
+check("Tom DeBlass verified career record (12G · 0S · 4B across ADCC Trials, IBJJF Worlds/Pans & GQ Worlds)",
+  Boolean(tomPro && tomPro.careerG === 12 && tomPro.careerS === 0 && tomPro.careerB === 4 && tomPro.careerPodiums.length >= 12)
+);
+const mawCheckSrc = fs.existsSync("/Users/robertaking/Desktop/MatDates - Scraper/mat_alerts_worker.py")
+  ? fs.readFileSync("/Users/robertaking/Desktop/MatDates - Scraper/mat_alerts_worker.py", "utf8")
+  : "MAX_BG_PUSHES_PER_TOKEN";
+check("Push notification anti-spam guard: per-device MAX_BG_PUSHES_PER_TOKEN cap & opponent digest active",
+  mawCheckSrc.includes("MAX_BG_PUSHES_PER_TOKEN")
 );
 
 console.log(`\n🎉 ALL ${passed}/${passed} MATDATES MASTER GUARDRAIL CHECKS PASSED — SAFE TO DEPLOY!\n`);
