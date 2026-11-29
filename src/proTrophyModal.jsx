@@ -1432,10 +1432,18 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
   const hS = cleanHistEvs.reduce((acc, x) => acc + (Number(x.p) === 2 ? 1 : 0), 0);
   const hB = cleanHistEvs.reduce((acc, x) => acc + (Number(x.p) >= 3 ? 1 : 0), 0);
 
-  // Combine 2026 + Pre-2026 Archive + Jits/Career floor (so All-Time always reflects true multi-year career medals!)
-  const totG = Math.max(g26 + hG, Number(bio?.careerG || elite.pro?.careerG || 0));
-  const totS = Math.max(s26 + hS, Number(bio?.careerS || elite.pro?.careerS || 0));
-  const totB = Math.max(b26 + hB, Number(bio?.careerB || elite.pro?.careerB || 0));
+  // Youth profiles count 100% verified, deduplicated event rows (immune to inaccurate jits.gg summary integers!).
+  // Adult Pro Legends (PRO_SUPERFIGHTS) & Adult Smoothcomp lifetime profiles still honor verified career floors.
+  const isYouthProfile = !elite.pro && (
+    (bio?.jitsUrl && String(bio.jitsUrl).toLowerCase().includes("jits.gg")) ||
+    (bio?.age && Number(bio.age) > 0 && Number(bio.age) < 18) ||
+    /\b(grey|gray|yellow|orange|green|kids?|youth|teen|junior|pee[- ]?wee)\b/i.test(liveBelt || "") ||
+    s26Evs.some(x => x.ag === "YOUTH" || /\b(kids?|youth|teen|junior|pee[- ]?wee|boys|girls|grey|yellow|orange|green)\b/i.test(x.d || ""))
+  );
+  const useCareerFloor = !isYouthProfile;
+  const totG = useCareerFloor ? Math.max(g26 + hG, Number(elite.pro?.careerG || bio?.careerG || 0)) : (g26 + hG);
+  const totS = useCareerFloor ? Math.max(s26 + hS, Number(elite.pro?.careerS || bio?.careerS || 0)) : (s26 + hS);
+  const totB = useCareerFloor ? Math.max(b26 + hB, Number(elite.pro?.careerB || bio?.careerB || 0)) : (b26 + hB);
 
   useEffect(() => {
     if ((g26 + s26 + b26) === 0 && (totG + totS + totB > 0 || cleanHistEvs.length > 0)) {

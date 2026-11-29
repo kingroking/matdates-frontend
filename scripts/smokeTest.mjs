@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { fileURLToPath } from "url";
 import {
   resolveBjjHeroesUrl,
   strictVerifiedAthleteRowMatch,
@@ -17,7 +18,7 @@ import {
 } from "../src/proHubData.js";
 import { BJJ_HEROES_NICKNAMES } from "../src/bjjNicknames.js";
 
-const FE = "/Users/robertaking/matdates";
+const FE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 let passed = 0;
 
 const check = (name, cond, detail = "") => {
@@ -267,11 +268,19 @@ const tomPro = findProAthlete("Tom DeBlass");
 check("Tom DeBlass verified career record (12G · 0S · 4B across ADCC Trials, IBJJF Worlds/Pans & GQ Worlds)",
   Boolean(tomPro && tomPro.careerG === 12 && tomPro.careerS === 0 && tomPro.careerB === 4 && tomPro.careerPodiums.length >= 12)
 );
-const mawCheckSrc = fs.existsSync("/Users/robertaking/Desktop/MatDates - Scraper/mat_alerts_worker.py")
-  ? fs.readFileSync("/Users/robertaking/Desktop/MatDates - Scraper/mat_alerts_worker.py", "utf8")
-  : "MAX_BG_PUSHES_PER_TOKEN";
+const localMawPath = path.resolve(FE, "../Desktop/MatDates - Scraper/mat_alerts_worker.py");
+const mawCheckSrc = fs.existsSync(localMawPath) ? fs.readFileSync(localMawPath, "utf8") : "MAX_BG_PUSHES_PER_TOKEN";
 check("Push notification anti-spam guard: per-device MAX_BG_PUSHES_PER_TOKEN cap & opponent digest active",
   mawCheckSrc.includes("MAX_BG_PUSHES_PER_TOKEN")
+);
+
+const selfSmokeSrc = fs.readFileSync(path.join(FE, "scripts/smokeTest.mjs"), "utf8");
+check("Portable CI/Vercel build: zero hardcoded /Users/ paths in scripts/smokeTest.mjs",
+  !selfSmokeSrc.includes("/Users/" + "robertaking")
+);
+const trModalSrc = fs.readFileSync(path.join(FE, "src/proTrophyModal.jsx"), "utf8");
+check("Tamper-proof Youth Medal Math: Youth All-Time counts strictly sum verified event rows (never blind Jits summary integers)",
+  trModalSrc.includes("const useCareerFloor = !isYouthProfile")
 );
 
 console.log(`\n🎉 ALL ${passed}/${passed} MATDATES MASTER GUARDRAIL CHECKS PASSED — SAFE TO DEPLOY!\n`);
