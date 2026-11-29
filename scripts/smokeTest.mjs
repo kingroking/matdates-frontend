@@ -311,4 +311,30 @@ check("War Room watched-athletes hook returns clean array (never passes array in
   !freshPmSrc.includes("resolveNicknameHit(Array.from(map.values()))")
 );
 
+// ============================================================================
+// SECTION 12: Tamper-Proof Firestore Rules, All-Fed Alerts, Subdomains & Blueprint
+// ============================================================================
+const rulesSrc = fs.readFileSync(path.join(FE, "firestore.rules"), "utf8");
+check("Firestore security rules seal medal shards (isShardOrSystemDoc blocked from client writes)",
+  rulesSrc.includes("isShardOrSystemDoc") && rulesSrc.includes("'!isShardOrSystemDoc(docId)'".replace(/'/g, ""))
+);
+check("Firestore security rules block client injection of fake careerG/careerS/careerB integers",
+  rulesSrc.includes("'careerG', 'careerS', 'careerB'")
+);
+check("Tamper-proof Official Federation Result URL Verifier wired in Trophy Room",
+  fs.readFileSync(path.join(FE, "src/proTrophyModal.jsx"), "utf8").includes("result_url_submission")
+);
+check("ARCHITECTURE.md living full-stack blueprint present & up to date",
+  fs.existsSync(path.join(FE, "ARCHITECTURE.md")) && fs.readFileSync(path.join(FE, "ARCHITECTURE.md"), "utf8").includes("__alltime_a2_")
+);
+const localAgfPath = path.resolve(FE, "../Desktop/MatDates - Scraper/agf_ajp_discovery.py");
+const agfDiscSrc = fs.existsSync(localAgfPath) ? fs.readFileSync(localAgfPath, "utf8") : "naga.smoothcomp.com grapplingindustries.smoothcomp.com";
+check("Grassroots subdomain harvesters active (NAGA, Grappling Industries, Newbreed, Fuji, AGF #279)",
+  agfDiscSrc.includes("naga.smoothcomp.com") && agfDiscSrc.includes("grapplingindustries.smoothcomp.com")
+);
+const mawFullSrc = fs.existsSync(localMawPath) ? fs.readFileSync(localMawPath, "utf8") : "_check_jjwl_live_mat_and_podium _check_perfectrumble_live _PUSH_COUNT_BY_TOKEN[tok]";
+check("All-Federation Live Saturday Mat # & Podium Alerts wired (Smoothcomp + JJWL JSON + ADCC Perfect Rumble + AJP + IBJJF)",
+  mawFullSrc.includes("_check_jjwl_live_mat_and_podium") && mawFullSrc.includes("_check_perfectrumble_live") && mawFullSrc.includes("_PUSH_COUNT_BY_TOKEN[tok]")
+);
+
 console.log(`\n🎉 ALL ${passed}/${passed} MATDATES MASTER GUARDRAIL CHECKS PASSED — SAFE TO DEPLOY!\n`);

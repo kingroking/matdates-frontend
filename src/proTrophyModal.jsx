@@ -542,6 +542,9 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
   const [editBio, setEditBio] = useState(false);
   const [saving, setSaving] = useState(false);
   const [savedBanner, setSavedBanner] = useState(false);
+  const [showResUrlBox, setShowResUrlBox] = useState(false);
+  const [resUrlInput, setResUrlInput] = useState("");
+  const [resUrlToast, setResUrlToast] = useState("");
   const [coInput, setCoInput] = useState("");
   const [musicPref, setMusicPref] = useState(() => {
     try { return localStorage.getItem("md_music_pref") || ""; } catch { return ""; }
@@ -1198,11 +1201,6 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
         const baseBio = bio || {};
         const nowIso = new Date().toISOString();
         const patch = {
-          ...((form.careerG !== "" || baseBio.careerG !== undefined) ? {
-        careerG: form.careerG !== "" ? Math.max(0, parseInt(form.careerG, 10) || 0) : (baseBio.careerG || 0),
-        careerS: form.careerS !== "" ? Math.max(0, parseInt(form.careerS, 10) || 0) : (baseBio.careerS || 0),
-        careerB: form.careerB !== "" ? Math.max(0, parseInt(form.careerB, 10) || 0) : (baseBio.careerB || 0)
-      } : {}),
       ...(baseBio.jitsRating ? { jitsRating: baseBio.jitsRating } : {}),
       ...(baseBio.jitsOverallRank ? { jitsOverallRank: baseBio.jitsOverallRank } : {}),
       ...(baseBio.jitsGiRank ? { jitsGiRank: baseBio.jitsGiRank } : {}),
@@ -2449,8 +2447,11 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
               if (blob.includes("ufc")) return "UFC BJJ";
               if (blob.includes("agf")) return "AGF";
               if (blob.includes("ajp") || blob.includes("abu dhabi")) return "AJP";
-              if (blob.includes("naga")) return "NAGA";
+              if (blob.includes("naga") || blob.includes("north american grappling")) return "NAGA";
               if (blob.includes("grappling industries")) return "Grappling Ind.";
+              if (blob.includes("newbreed")) return "Newbreed";
+              if (blob.includes("fuji")) return "Fuji BJJ";
+              if (blob.includes("tap cancer")) return "Tap Cancer Out";
               return "Smoothcomp";
             };
             sourcePool.forEach(m => {
@@ -2596,10 +2597,67 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
                   {m.d ? <span style={{ color:"#94a3b8" }}> — {m.d}</span> : null}
                 </span>
                 <span style={{ background:"#1a2436", border:"1px solid #2d3b52", color:"#38bdf8", borderRadius:"5px", padding:"2px 6px", fontSize:"0.67rem", fontWeight:"800", flexShrink:0 }}>
-                  {/ufc/i.test((m.ev||"")+" "+(m.f||"")) ? "UFC" : (m.f || "BJJ")}
+                  {/ufc/i.test((m.ev||"")+" "+(m.f||"")) ? "UFC" : /naga/i.test((m.ev||"")+" "+(m.f||"")) ? "NAGA" : /grappling industries/i.test(m.ev||"") ? "GI" : /newbreed/i.test((m.ev||"")+" "+(m.f||"")) ? "NEWBREED" : /fuji/i.test((m.ev||"")+" "+(m.f||"")) ? "FUJI" : (m.f || "BJJ")}
                 </span>
               </div>
             ))}
+          </div>
+          {/* TAMPER-PROOF OFFICIAL FEDERATION RESULT LINK VERIFIER (Zero Manual Medal Entry!) */}
+          <div style={{ marginTop:"12px", paddingTop:"10px", borderTop:"1px dashed #1e293b", display:"flex", flexDirection:"column", gap:"7px" }}>
+            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:"8px", flexWrap:"wrap" }}>
+              <span style={{ fontSize:"0.72rem", color:"#64748b" }}>
+                🔒 Medals sync 100% from official federation servers (never manually editable).
+              </span>
+              <button
+                type="button"
+                onClick={() => { setShowResUrlBox(v => !v); setResUrlToast(""); }}
+                style={{ background:"none", border:"none", padding:0, color:"#38bdf8", fontSize:"0.73rem", fontWeight:"800", cursor:"pointer", textDecoration:"underline" }}
+              >
+                {showResUrlBox ? "Hide Verifier" : "🔗 Missing an Official Result Link?"}
+              </button>
+            </div>
+            {showResUrlBox && (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const u = resUrlInput.trim();
+                  const okDomain = /^https:\/\/([a-z0-9-]+\.)?(smoothcomp\.com|ibjjfdb\.com|ibjjf\.com|jjworldleague\.com|ajptour\.com|perfectrumble\.com)\//i.test(u);
+                  if (!okDomain) {
+                    setResUrlToast("⚠️ Only official federation URLs (Smoothcomp, IBJJF, JJWL, AJP, ADCC Perfect Rumble) are accepted.");
+                    return;
+                  }
+                  try {
+                    await addDoc(collection(db, "pending_events"), {
+                      kind: "result_url_submission",
+                      athleteName: nm,
+                      academy: currentAcad,
+                      url: u,
+                      submittedBy: curUser?.email || "guest",
+                      verified: false,
+                      createdAt: new Date().toISOString()
+                    });
+                    setResUrlInput("");
+                    setResUrlToast("✅ Queued! MatDates will scrape & verify the official federation bracket automatically.");
+                  } catch {
+                    setResUrlToast("⚠️ Could not queue link right now — please try again.");
+                  }
+                }}
+                style={{ display:"flex", gap:"6px", flexWrap:"wrap", background:"#0f1624", border:"1px solid #283548", borderRadius:"8px", padding:"8px" }}
+              >
+                <input
+                  type="url"
+                  required
+                  placeholder="Paste official Smoothcomp / IBJJFDB / JJWL / ADCC /results URL..."
+                  value={resUrlInput}
+                  onChange={e => setResUrlInput(e.target.value)}
+                  style={{ flex:"1 1 220px", padding:"7px 9px", borderRadius:"6px", background:"#090d16", color:"#fff", border:"1px solid #334155", fontSize:"0.76rem" }}
+                />
+                <button type="submit" style={{ background:"#38bdf8", color:"#000", border:"none", borderRadius:"6px", padding:"7px 12px", fontWeight:"900", fontSize:"0.75rem", cursor:"pointer" }}>
+                  Verify Official URL
+                </button>
+                {resUrlToast && <div style={{ width:"100%", fontSize:"0.73rem", color: resUrlToast.startsWith("✅") ? "#4ade80" : "#fbbf24", fontWeight:"700" }}>{resUrlToast}</div>}
+              </form>
+            )}
           </div>
         </div>
         {showShareStudio && (

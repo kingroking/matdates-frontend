@@ -1,45 +1,96 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isShardOrSystemDoc(docId) {
+      return docId.matches('^(a2_|m2_|alltime_a2_|f2_|r2_|rg_|c2_|lb_|idx_chunk_|sc_res_|agf_26_|med_|ath_).*');
+    }
+
+    // Scraper checkpoints are strictly read-only to browsers (written by Python Admin SDK only)
+    match /scraper_meta/{docId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Live events: public read; signed-in Admin Queue approvals allowed
     match /live_events/{docId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isSignedIn();
     }
     match /events/{docId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isSignedIn();
     }
+
+    // Event Competitors + Shards + Public Bios:
+    // - ALL medal, ranking, leaderboard & search shards are 100% READ-ONLY from browsers!
+    // - Public bio mirrors (pubbio_*) can only be written by signed-in users AND cannot inject fake careerG/S/B integers!
+    // - Individual upcoming bracket rows only allow signed-in profile link attachment (JitsProfile)
     match /event_competitors/{docId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow create, update: if isSignedIn()
+        && !isShardOrSystemDoc(docId)
+        && (
+          (docId.matches('^pubbio_.*')
+            && request.resource.data.event_id == '__public_bios__'
+            && !request.resource.data.diff(resource == null ? {} : resource.data).affectedKeys().hasAny(['careerG', 'careerS', 'careerB']))
+          || (!docId.matches('^pubbio_.*')
+            && request.resource.data.diff(resource == null ? {} : resource.data).affectedKeys().hasOnly(['JitsProfile']))
+        );
+      allow delete: if false;
     }
+
+    // Analytics counters & division headcounts (shards written by Admin SDK; daily/totals incremented by app)
     match /site_stats/{docId} {
-      allow read, write: if true;
-    }
-    match /scraper_meta/{docId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if !docId.matches('^div_headcounts_.*');
     }
+
+    // Event & Official Result URL Submissions
     match /pending_events/{docId} {
       allow create: if true;
-      allow read, update, delete: if request.auth != null;
+      allow read, update, delete: if isSignedIn();
     }
+
     match /reminders/{docId} {
       allow create: if true;
-      allow read, update, delete: if request.auth != null;
+      allow read, update, delete: if isSignedIn();
     }
+
     match /venue_comments/{docId} {
       allow read: if true;
-      allow create, update, delete: if request.auth != null;
+      allow create: if isSignedIn();
+      allow update, delete: if isSignedIn();
     }
+
     match /athlete_bios/{docId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isSignedIn()
+        && !request.resource.data.diff(resource == null ? {} : resource.data).affectedKeys().hasAny(['careerG', 'careerS', 'careerB']);
     }
+
+    // Watches, Claimed Bios (bio_*), Academy/Promoter Workspaces & Push Devices:
+    // - Claimed bio_* docs are locked to their ownerUid or linked family coEmails (and block manual careerG/S/B edits!)
     match /mat_watches/{docId} {
       allow read: if true;
-      allow create: if true;
-      allow update, delete: if request.auth != null;
+      allow create: if !docId.matches('^bio_.*')
+        || (isSignedIn()
+            && request.resource.data.ownerUid == request.auth.uid
+            && !request.resource.data.keys().hasAny(['careerG', 'careerS', 'careerB']));
+      allow update: if isSignedIn() && (
+        !docId.matches('^bio_.*')
+        || resource.data.ownerUid == null
+        || resource.data.ownerUid == request.auth.uid
+        || (request.auth.token.email != null && resource.data.coEmails != null && request.auth.token.email.lower() in resource.data.coEmails)
+      ) && (
+        !docId.matches('^bio_.*')
+        || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['careerG', 'careerS', 'careerB'])
+      );
+      allow delete: if isSignedIn() && !docId.matches('^bio_.*');
     }
   }
 }
