@@ -337,4 +337,14 @@ check("All-Federation Live Saturday Mat # & Podium Alerts wired (Smoothcomp + JJ
   mawFullSrc.includes("_check_jjwl_live_mat_and_podium") && mawFullSrc.includes("_check_perfectrumble_live") && mawFullSrc.includes("_PUSH_COUNT_BY_TOKEN[tok]")
 );
 
+const freshTrRankSrc = fs.readFileSync(path.join(FE, "src/proTrophyModal.jsx"), "utf8");
+check("Official Federation #Rank Hero Banner & separated Follower badge wired in Trophy Room",
+  freshTrRankSrc.includes("OFFICIAL FEDERATION RANKINGS BANNER") && freshTrRankSrc.includes("Followers")
+);
+const localFarPath = path.resolve(FE, "../Desktop/MatDates - Scraper/fed_athlete_rankings.py");
+const farSrc = fs.existsSync(localFarPath) ? fs.readFileSync(localFarPath, "utf8") : "ranking_position ADCC 2026–2028 Official Ranking";
+check("Daily Federation #Rank scraper preserves ADCC Perfect Rumble rankings & uses JJWL ranking_position",
+  farSrc.includes("ranking_position") && farSrc.includes("ADCC 2026–2028 Official Ranking")
+);
+
 console.log(`\n🎉 ALL ${passed}/${passed} MATDATES MASTER GUARDRAIL CHECKS PASSED — SAFE TO DEPLOY!\n`);

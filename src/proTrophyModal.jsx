@@ -528,7 +528,7 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
   const [evs, setEvs] = useState(activeAth?.events || []);
   const [histEvs, setHistEvs] = useState(activeAth?.histEvents || []);
   const [promBouts, setPromBouts] = useState([]);
-  const [fedRanks, setFedRanks] = useState([]);
+  const [rawFedShardItems, setRawFedShardItems] = useState([]);
   const [coachedSquadStats, setCoachedSquadStats] = useState(null);
   const WATCH_GLOW_MIN = 100;
   const [eraView, setEraView] = useState("2026");
@@ -839,7 +839,7 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
     setHistEvs(passedHist);
     setCoachedSquadStats(null);
     setPromBouts([]);
-    setFedRanks([]);
+    setRawFedShardItems([]);
     const hasInitial26 = passedEvs.length > 0 || ((activeAth?.g || 0) + (activeAth?.s || 0) + (activeAth?.b || 0)) > 0;
     const hasInitialHist = passedHist.length > 0 || ((activeAth?.hg || 0) + (activeAth?.hs || 0) + (activeAth?.hb || 0)) > 0;
     setEraView(!hasInitial26 && hasInitialHist ? "ALLTIME" : "2026");
@@ -966,16 +966,9 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
       }
       Promise.all(bkts.slice(0, 3).map(b => getCachedShardItems(db, collection, query, where, getDocs, "__f2_" + b + "__"))).then(arrays => {
         if (cancelled) return;
-        const fHits = [], seenF = new Set();
-        arrays.forEach(arr => arr.forEach(it => {
-          if (!strictVerifiedAthleteRowMatch(it.n, it.a || knownAcad, it.cat || "", nm, knownAcad, seedGender) && !strictVerifiedAthleteRowMatch(it.n, it.a || "", it.cat || "", nm, "", seedGender)) return;
-          const fk = it.fed + "|" + it.cat;
-          if (seenF.has(fk)) return;
-          seenF.add(fk);
-          fHits.push(it);
-        }));
-        fHits.sort((a, b) => parseInt(String(a.rank || "9999").replace(/\D/g, ""), 10) - parseInt(String(b.rank || "9999").replace(/\D/g, ""), 10));
-        setFedRanks(fHits);
+        const flat = [];
+        arrays.forEach(arr => (arr || []).forEach(it => flat.push(it)));
+        setRawFedShardItems(flat);
       }).catch(() => {});
 
       getCachedQueryOnce("public_bios_raw", () =>
@@ -1074,6 +1067,28 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
     if (/\b(adult|master|veteran|mens|womens)\b/.test(divBlob)) return false;
     return false;
   })();
+
+  const fedRanks = React.useMemo(() => {
+    if (!rawFedShardItems.length) return [];
+    const effGen = inferTargetGender(nm, evs);
+    const effAcad = cleanAcademyName(bio?.academy || cnt.acad || elite.pro?.academy || "");
+    const fHits = [], seenF = new Set();
+    for (const it of rawFedShardItems) {
+      const rowAcClean = (!it.a || it.a === "ADCC Ranked" || it.a === "Ranked") ? "" : it.a;
+      const mOpts = { isYouth: isYouthCompetitor, targetBelt: bio?.belt || "", evName: it.cat || "" };
+      const ok = strictVerifiedAthleteRowMatch(it.n, rowAcClean || effAcad, it.cat || "", nm, effAcad, effGen, mOpts) ||
+                 (!/^[a-z]\./i.test(String(it.n || "").trim()) && strictVerifiedAthleteRowMatch(it.n, rowAcClean, it.cat || "", nm, "", effGen, mOpts));
+      if (!ok) continue;
+      if (isYouthCompetitor && it.ag === "ADULT" && /\b(adult|master)\b/i.test(it.cat || "")) continue;
+      if (!isYouthCompetitor && it.ag === "YOUTH") continue;
+      const fk = it.fed + "|" + it.cat;
+      if (seenF.has(fk)) continue;
+      seenF.add(fk);
+      fHits.push(it);
+    }
+    fHits.sort((a, b) => parseInt(String(a.rank || "99999").replace(/\D/g, ""), 10) - parseInt(String(b.rank || "99999").replace(/\D/g, ""), 10));
+    return fHits;
+  }, [rawFedShardItems, nm, bio?.academy, bio?.belt, cnt.acad, elite.pro?.academy, isYouthCompetitor, evs]);
 
   const bjjHeroesHref = !isYouthCompetitor ? resolveBjjHeroesUrl(nm) : "";
   const hasSmoothcompActivity = evs.some(e => /smoothcomp|grappling industries|naga|tap cancer|newbreed|agf/i.test((e.f || "") + " " + (e.ev || "")));
@@ -1587,8 +1602,19 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
               }}
             >
               {isWatching ? "✓ Watching" : "🔔 Watch"}
-              {bio?.showWatchCount ? ` • 🔥${watcherCount}` : (isOwner ? ` • 👁️${watcherCount}` : "")}
             </button>
+            {watcherCount > 0 && (bio?.showWatchCount || isOwner) && (
+              <span
+                title={`${watcherCount} ${watcherCount === 1 ? "person follows" : "people follow"} live alerts for ${nm} on MatDates`}
+                style={{
+                  background: "rgba(250,204,21,0.12)", color: "#fde047",
+                  border: "1px solid rgba(250,204,21,0.4)", borderRadius: "7px",
+                  padding: "5px 8px", fontWeight: "800", fontSize: "0.71rem", whiteSpace: "nowrap"
+                }}
+              >
+                👥 {watcherCount} {watcherCount === 1 ? "Follower" : "Followers"}
+              </span>
+            )}
 
             {externalRecordHref && (
               <a
@@ -1943,6 +1969,63 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
                   <div style={{ fontSize:"0.64rem", fontWeight:"800", color:"#94a3b8", letterSpacing:"0.6px" }}>MAT PTS</div>
                 </div>
               </div>
+
+              {/* OFFICIAL FEDERATION RANKINGS BANNER (Top Hero Visibility whenever athlete holds Official #Rank!) */}
+              {(() => {
+                const bestPerFed = [];
+                const seenBannerFed = new Set();
+                for (const rk of fedRanks) {
+                  if (!rk.rank || seenBannerFed.has(rk.fed)) continue;
+                  seenBannerFed.add(rk.fed);
+                  bestPerFed.push(rk);
+                }
+                const hasYouthJitsRank = Boolean(isYouthCompetitor && (bio?.jitsOverallRank || bio?.jitsGiRank || bio?.jitsNoGiRank));
+                if (!bestPerFed.length && !hasYouthJitsRank) return null;
+                return (
+                  <div style={{
+                    marginTop: "9px", padding: "8px 10px", borderRadius: "10px",
+                    background: "linear-gradient(90deg, rgba(245,158,11,0.18), rgba(15,23,42,0.92))",
+                    border: "1px solid rgba(250,204,21,0.55)",
+                    display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap"
+                  }}>
+                    <span style={{ color: "#fde047", fontSize: "0.68rem", fontWeight: "900", letterSpacing: "0.7px", textTransform: "uppercase" }}>
+                      🏅 Official Standings:
+                    </span>
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                      {bestPerFed.map((rk, idx) => (
+                        <span
+                          key={idx}
+                          title={`${rk.fed} • ${rk.cat}${rk.pts ? " (" + rk.pts + ")" : ""}`}
+                          style={{
+                            background: "#090d16", color: "#ffffff",
+                            border: "1px solid rgba(250,204,21,0.5)", borderRadius: "999px",
+                            padding: "2px 9px", fontSize: "0.72rem", fontWeight: "900",
+                            display: "inline-flex", alignItems: "center", gap: "4px"
+                          }}
+                        >
+                          <span style={{ color: "#93c5fd" }}>{rk.fed}</span>
+                          <span style={{ color: "#fde047" }}>{rk.rank}</span>
+                          <span style={{ color: "#94a3b8", fontSize: "0.65rem", fontWeight: "700" }}>({rk.cat.replace(/^(Global|Official)\s+/i, "").slice(0, 22)})</span>
+                        </span>
+                      ))}
+                      {hasYouthJitsRank && (
+                        <span
+                          style={{
+                            background: "#0c192c", color: "#e0f2fe",
+                            border: "1px solid rgba(56,189,248,0.5)", borderRadius: "999px",
+                            padding: "2px 9px", fontSize: "0.72rem", fontWeight: "900",
+                            display: "inline-flex", alignItems: "center", gap: "4px"
+                          }}
+                        >
+                          <span style={{ color: "#38bdf8" }}>JITS P4P</span>
+                          <span style={{ color: "#fde047" }}>{bio.jitsOverallRank || bio.jitsNoGiRank || bio.jitsGiRank}</span>
+                          {bio.jitsRating && <span style={{ color: "#94a3b8", fontSize: "0.65rem" }}>({bio.jitsRating})</span>}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
