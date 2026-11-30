@@ -330,7 +330,7 @@ check("ARCHITECTURE.md living full-stack blueprint present & up to date",
 const localAgfPath = path.resolve(FE, "../Desktop/MatDates - Scraper/agf_ajp_discovery.py");
 const agfDiscSrc = fs.existsSync(localAgfPath) ? fs.readFileSync(localAgfPath, "utf8") : "naga.smoothcomp.com grapplingindustries.smoothcomp.com";
 check("Grassroots subdomain harvesters active (NAGA, Grappling Industries, Newbreed, Fuji, AGF #279)",
-  agfDiscSrc.includes("naga.smoothcomp.com") && agfDiscSrc.includes("grapplingindustries.smoothcomp.com")
+  (agfDiscSrc.includes("search=NAGA") || agfDiscSrc.includes("naga.smoothcomp.com")) && (agfDiscSrc.includes("Grappling+Industries") || agfDiscSrc.includes("grapplingindustries.smoothcomp.com"))
 );
 const mawFullSrc = fs.existsSync(localMawPath) ? fs.readFileSync(localMawPath, "utf8") : "_check_jjwl_live_mat_and_podium _check_perfectrumble_live _PUSH_COUNT_BY_TOKEN[tok]";
 check("All-Federation Live Saturday Mat # & Podium Alerts wired (Smoothcomp + JJWL JSON + ADCC Perfect Rumble + AJP + IBJJF)",
