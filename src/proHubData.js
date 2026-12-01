@@ -1842,3 +1842,46 @@ export async function getCachedAp3Bucket(dbRef, docFn, getDocFn, h3) {
   _AP3_MEM_CACHE.set(h3, p);
   return p;
 }
+
+const _SR3_MEM_CACHE = new Map();
+
+export function sr3PrefixesForQuery(q) {
+  const cleaned = foldStr(stripEmbeddedNickname(q || ""))
+    .replace(/\b(de|da|do|dos|das|del|jr|sr|ii|iii|iv|filho|neto)\b/g, " ")
+    .replace(/[^a-z\s]/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(w => w.length >= 3);
+  const out = [];
+  const add = (p) => { if (p && p.length === 3 && !out.includes(p)) out.push(p); };
+  if (cleaned.length >= 2) {
+    add(cleaned[cleaned.length - 1].slice(0, 3));
+    add(cleaned[0].slice(0, 3));
+  } else if (cleaned.length === 1) {
+    add(cleaned[0].slice(0, 3));
+    for (const v of getGivenNameVariants(cleaned[0])) {
+      if (v.length >= 3) add(v.slice(0, 3));
+    }
+  }
+  for (const nh of resolveNicknameHit(q || "")) {
+    const nToks = foldStr(nh.n).replace(/[^a-z\s]/g, " ").trim().split(/\s+/).filter(w => w.length >= 3);
+    if (nToks.length) add(nToks[nToks.length - 1].slice(0, 3));
+  }
+  return out.slice(0, 3);
+}
+
+export async function getCachedSr3Bucket(dbRef, docFn, getDocFn, p3) {
+  if (!p3 || p3.length !== 3) return [];
+  if (_SR3_MEM_CACHE.has(p3)) return _SR3_MEM_CACHE.get(p3);
+  const p = (async () => {
+    const snap = await getDocFn(docFn(dbRef, "event_competitors", "sr3_" + p3));
+    if (!snap.exists()) return [];
+    const raw = snap.data() || {};
+    return raw.z ? JSON.parse(raw.z) : (raw.items || []);
+  })().catch(() => {
+    _SR3_MEM_CACHE.delete(p3);
+    return [];
+  });
+  _SR3_MEM_CACHE.set(p3, p);
+  return p;
+}

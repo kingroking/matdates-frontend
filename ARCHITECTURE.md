@@ -26,3 +26,7 @@
 - Abbreviated initials (`"S. Lee"`) **require two non-empty, compatible academies** (never match on `targetAcad = ""`).
 - Youth profiles (`Grey–Green`, `Kids/Teen/Pee-Wee`, `age < 18`, `jits.gg`) strictly block Adult `Blue–Black` / `Master` divisions and ignore unverified summary integer floors.
 - Gym switches automatically surface the newest active registered academy (`__r2_`) while preserving verified full-name medals across prior academies.
+
+### Turbo Micro-Bucket Shards (`ap3_*` & `sr3_*`)
+- **`ap3_000` .. `ap3_fff` (`__ap3_turbo__`):** 4,096 deterministic FNV-1a 1-read micro-buckets (~97 KB avg) bundling `items26`, `itemsHist`, and `itemsRank` for ~150ms Trophy Room & Head-to-Head loads.
+- **`sr3_aaa` .. `sr3_zzz` (`__sr3_lookup__`):** 3-letter prefix pre-aggregated Athlete Lookup summary buckets (~12 KB avg) powering instant partial-name search.

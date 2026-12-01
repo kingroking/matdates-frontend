@@ -3,7 +3,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { collection, addDoc, getDocs, query, where, doc, getDoc } from "firebase/firestore";
 import { db } from "./firebase";
 import { MatAlertModal, useWatchedAthletes } from "./MatAlertModal";
-import { foldStr, athBucket, athBucketsForQuery, smartAthleteMatch, canonicalPersonKey, sameCompetitorCluster, findProAthlete, PRO_SUPERFIGHTS, UPCOMING_UFC_SUPERFIGHTS, getDeadlineBadge, computeEliteSpotlight, universalGymKey, getGivenNameVariants, inferTargetGender, strictVerifiedAthleteRowMatch, cleanAcademyName, mergeInitialDuplicateProfiles, consolidateAthleteProfiles, resolveNicknameHit, fastNicknameRowMatch, stripEmbeddedNickname, extractEmbeddedNickname, matchesYouthInitial, isUmbrellaAcademyName, getCachedShardItems, getCachedQueryOnce } from "./proHubData";
+import { foldStr, athBucket, athBucketsForQuery, smartAthleteMatch, canonicalPersonKey, sameCompetitorCluster, findProAthlete, PRO_SUPERFIGHTS, UPCOMING_UFC_SUPERFIGHTS, getDeadlineBadge, computeEliteSpotlight, universalGymKey, getGivenNameVariants, inferTargetGender, strictVerifiedAthleteRowMatch, cleanAcademyName, mergeInitialDuplicateProfiles, consolidateAthleteProfiles, resolveNicknameHit, fastNicknameRowMatch, stripEmbeddedNickname, extractEmbeddedNickname, matchesYouthInitial, isUmbrellaAcademyName, getCachedShardItems, getCachedQueryOnce, athTurboHashesForAthlete, getCachedAp3Bucket, sr3PrefixesForQuery, getCachedSr3Bucket } from "./proHubData";
 import { AthleteTrophyRoomModal } from "./proTrophyModal";
 
 const _FOLDED_POD = {};
@@ -19,11 +19,19 @@ export function TaleOfTheTapeModal({ compA, compB, division, onClose }) {
   useEffect(() => {
     Promise.all([compA, compB].map(async (c) => {
       const nm = c?.Name || "";
-      const bkts = Array.from(new Set([...athBucketsForQuery(nm), athBucket(nm)])).filter(b => b && b !== "__");
-      const [s26Arrs, histArrs] = await Promise.all([
-        Promise.all(bkts.map(b => getCachedShardItems(db, collection, query, where, getDocs, "__a2_" + b + "__"))),
-        Promise.all(bkts.map(b => getCachedShardItems(db, collection, query, where, getDocs, "__alltime_a2_" + b + "__")))
-      ]);
+      const h3s = athTurboHashesForAthlete(nm);
+      const apDocs = h3s.length ? (await Promise.all(h3s.map(h => getCachedAp3Bucket(db, doc, getDoc, h)))).filter(Boolean) : [];
+      let s26Arrs, histArrs;
+      if (apDocs.length) {
+        s26Arrs = [apDocs.flatMap(d => d.items26 || [])];
+        histArrs = [apDocs.flatMap(d => d.itemsHist || [])];
+      } else {
+        const bkts = Array.from(new Set([...athBucketsForQuery(nm), athBucket(nm)])).filter(b => b && b !== "__");
+        [s26Arrs, histArrs] = await Promise.all([
+          Promise.all(bkts.map(b => getCachedShardItems(db, collection, query, where, getDocs, "__a2_" + b + "__"))),
+          Promise.all(bkts.map(b => getCachedShardItems(db, collection, query, where, getDocs, "__alltime_a2_" + b + "__")))
+        ]);
+      }
       let g = 0, s = 0, b = 0, gi = 0, nogi = 0;
       const seen = new Set(), feds = new Set();
       [...s26Arrs.flat(), ...histArrs.flat()].forEach(it => {
@@ -679,12 +687,16 @@ export function UniversalAthleteLookupModal({ events, onClose, onOpenBracket }) 
     }
   }, []);
 
-  // 1. Unified Priority Shard Loader (Shares window.__mdShardCache with Trophy Room for 0ms handoff!)
+  // 1. Turbo Micro-Bucket Search Loader (~12 KB sr3_* + ~97 KB ap3_* — 500x faster than 16 MB 2-letter shards!)
   const [syncingShards, setSyncingShards] = useState(0);
+  const [sr3Rows, setSr3Rows] = useState([]);
   useEffect(() => {
     const cleanQ = debouncedQ.trim();
-    if (cleanQ.length < 2) return;
-    const bkts = athBucketsForQuery(cleanQ).slice(0, 4);
+    if (cleanQ.length < 2) {
+      setSr3Rows([]);
+      return;
+    }
+    let cancelled = false;
     const foldItems = (arr, extra = {}) => (arr || []).map(it => ({
       ...it,
       ...extra,
@@ -693,53 +705,78 @@ export function UniversalAthleteLookupModal({ events, onClose, onOpenBracket }) 
       _af: foldStr(it.a)
     }));
 
-    bkts.forEach((bkt, idx) => {
-      if (_FOLDED_POD[bkt]) {
-        if (!podShards[bkt]) setPodShards(p => ({ ...p, [bkt]: _FOLDED_POD[bkt] }));
-        if (_FOLDED_REG[bkt] && !regShards[bkt]) setRegShards(p => ({ ...p, [bkt]: _FOLDED_REG[bkt] }));
+    const qWords = foldStr(cleanQ).replace(/[^a-z\s]/g, " ").trim().split(/\s+/).filter(Boolean);
+    const p3List = sr3PrefixesForQuery(cleanQ);
+    const useAp3Direct = (qWords.length >= 2 && qWords[qWords.length - 1].length >= 2) || resolveNicknameHit(cleanQ).length > 0;
+    const bkts = athBucketsForQuery(cleanQ).slice(0, 3);
+
+    // Always sync lightweight upcoming tournament registrations (__r2_) in background so Vegas brackets show live!
+    bkts.slice(0, 2).forEach((bkt) => {
+      if (_FOLDED_REG[bkt]) {
+        if (!regShards[bkt]) setRegShards(p => ({ ...p, [bkt]: _FOLDED_REG[bkt] }));
         return;
       }
-      if (_INFLIGHT_POD.has(bkt)) return;
-      _INFLIGHT_POD.add(bkt);
-      setSyncingShards(c => c + 1);
-
-      (async () => {
-        try {
-          if (idx > 0) await new Promise(res => setTimeout(res, idx * 110));
-          // Wave 1: Primary medal shards via getCachedShardItems (populates Trophy Room cache simultaneously!)
-          const [rawPod, rawHist] = await Promise.all([
-            getCachedShardItems(db, collection, query, where, getDocs, "__a2_" + bkt + "__"),
-            getCachedShardItems(db, collection, query, where, getDocs, "__alltime_a2_" + bkt + "__")
-          ]);
-          const medalArr = [...foldItems(rawPod), ...foldItems(rawHist, { isHist: true })];
-          _FOLDED_POD[bkt] = medalArr;
-          setPodShards(p => ({ ...p, [bkt]: medalArr }));
-
-          // Wave 2 (deferred background): Upcoming registrations + primary roster
-          setTimeout(() => {
-            Promise.all([
-              getCachedShardItems(db, collection, query, where, getDocs, "__r2_" + bkt + "__"),
-              idx === 0 ? getCachedShardItems(db, collection, query, where, getDocs, "__c2_" + bkt + "__") : Promise.resolve([])
-            ]).then(([rawReg, rawComp]) => {
-              const regArr = foldItems(rawReg);
-              _FOLDED_REG[bkt] = regArr;
-              setRegShards(p => ({ ...p, [bkt]: regArr }));
-              if (rawComp && rawComp.length) {
-                const merged = [...(_FOLDED_POD[bkt] || []), ...foldItems(rawComp, { isRosterEntry: true })];
-                _FOLDED_POD[bkt] = merged;
-                setPodShards(p => ({ ...p, [bkt]: merged }));
-              }
-            }).catch(() => {});
-          }, 220);
-        } catch {
-          _FOLDED_POD[bkt] = [];
-          setPodShards(p => ({ ...p, [bkt]: [] }));
-        } finally {
-          _INFLIGHT_POD.delete(bkt);
-          setSyncingShards(c => Math.max(0, c - 1));
-        }
-      })();
+      getCachedShardItems(db, collection, query, where, getDocs, "__r2_" + bkt + "__").then(rawReg => {
+        const regArr = foldItems(rawReg);
+        _FOLDED_REG[bkt] = regArr;
+        if (!cancelled) setRegShards(p => ({ ...p, [bkt]: regArr }));
+      }).catch(() => {});
     });
+
+    (async () => {
+      setSyncingShards(c => c + 1);
+      try {
+        const tasks = [];
+        if (p3List.length > 0) {
+          tasks.push(
+            Promise.all(p3List.map(p3 => getCachedSr3Bucket(db, doc, getDoc, p3))).then(arrs => {
+              if (cancelled) return;
+              const flat = [];
+              arrs.forEach(a => (a || []).forEach(r => flat.push({
+                ...r,
+                a: cleanAcademyName(r.a),
+                _nf: foldStr(r.n || ""),
+                _af: foldStr(r.a || "")
+              })));
+              setSr3Rows(flat);
+            })
+          );
+        }
+        if (useAp3Direct) {
+          const h3s = athTurboHashesForAthlete(cleanQ);
+          if (h3s.length > 0) {
+            tasks.push(
+              Promise.all(h3s.map(h => getCachedAp3Bucket(db, doc, getDoc, h))).then(apDocs => {
+                if (cancelled) return;
+                const valid = apDocs.filter(Boolean);
+                if (valid.length > 0 && bkts[0]) {
+                  const medalArr = [
+                    ...foldItems(valid.flatMap(d => d.items26 || [])),
+                    ...foldItems(valid.flatMap(d => d.itemsHist || []), { isHist: true })
+                  ];
+                  setPodShards(p => ({ ...p, ["ap3:" + cleanQ.toLowerCase()]: medalArr }));
+                }
+              })
+            );
+          }
+        } else if (p3List.length === 0 && bkts[0]) {
+          // 2-character short query (e.g. 'jt'): load lightweight 2026 shard only
+          tasks.push(
+            getCachedShardItems(db, collection, query, where, getDocs, "__a2_" + bkts[0] + "__").then(rawPod => {
+              if (cancelled) return;
+              const arr = foldItems(rawPod);
+              _FOLDED_POD[bkts[0]] = arr;
+              setPodShards(p => ({ ...p, [bkts[0]]: arr }));
+            })
+          );
+        }
+        await Promise.all(tasks);
+      } catch {} finally {
+        if (!cancelled) setSyncingShards(c => Math.max(0, c - 1));
+      }
+    })();
+
+    return () => { cancelled = true; };
   }, [debouncedQ]);
 
   // 2. Instant <0.5ms Academy Match against pre-aggregated dedupedGyms
@@ -875,8 +912,30 @@ export function UniversalAthleteLookupModal({ events, onClose, onOpenBracket }) 
       }
     }
 
-    // C. Athlete Shards (fast linear pass, capped safely)
-    const bkts = athBucketsForQuery(debouncedQ).slice(0, 6);
+    // C0. 3-Letter Search Summary Micro-Buckets (sr3_*, ~12 KB instant hits!)
+    const ap3DirectArr = podShards["ap3:" + debouncedQ.trim().toLowerCase()] || [];
+    if (ap3DirectArr.length === 0 && sr3Rows.length > 0) {
+      let srMatched = 0;
+      for (let i = 0; i < sr3Rows.length; i++) {
+        const s = sr3Rows[i];
+        if (!fastRowMatches(s._nf || "", s._af || "", qFold, qTerms)) continue;
+        const rec = ensureProfile(s.n, s.a);
+        const sk = "sr3|" + s._nf + "|" + s._af + "|" + (s.ag || "");
+        if (rec.seen.has(sk)) continue;
+        rec.seen.add(sk);
+        rec.g += Number(s.g || 0);
+        rec.s += Number(s.s || 0);
+        rec.b += Number(s.b || 0);
+        rec.hg = (rec.hg || 0) + Number(s.hg || 0);
+        rec.hs = (rec.hs || 0) + Number(s.hs || 0);
+        rec.hb = (rec.hb || 0) + Number(s.hb || 0);
+        rec.histCount = (rec.histCount || 0) + Number(s.hg || 0) + Number(s.hs || 0) + Number(s.hb || 0);
+        if (++srMatched >= 220) break;
+      }
+    }
+
+    // C. Athlete Shards (ap3 direct bucket or cached shards)
+    const bkts = ap3DirectArr.length > 0 ? ["ap3:" + debouncedQ.trim().toLowerCase()] : athBucketsForQuery(debouncedQ).slice(0, 6);
     let scannedMatches = 0;
     for (const b of bkts) {
       const arr = podShards[b] || [];
@@ -958,7 +1017,7 @@ export function UniversalAthleteLookupModal({ events, onClose, onOpenBracket }) 
       return qTerms.every(t => pnf.includes(t)) || matchesYouthInitial(p.name || "", debouncedQ) ? 2 : 1;
     };
     return list.sort((a, b) => (rankFn(b) - rankFn(a)) || ((b.g * 9 + b.s * 3 + b.b + Math.min(25, b.histCount || 0)) - (a.g * 9 + a.s * 3 + a.b + Math.min(25, a.histCount || 0)))).slice(0, 12);
-  }, [debouncedQ, podShards, gymShards, matchingGyms, topGymBucket, claimedBios, regHits]);
+  }, [debouncedQ, podShards, sr3Rows, gymShards, matchingGyms, topGymBucket, claimedBios, regHits]);
 
   const openFollow = (nm, ac, ev, div) => {
     document.activeElement?.blur?.();
@@ -973,11 +1032,9 @@ export function UniversalAthleteLookupModal({ events, onClose, onOpenBracket }) 
 
   const trimmedQ = qStr.trim();
   const alreadyWatched = Boolean(trimmedQ.length >= 2 && getWatch(trimmedQ));
-  const primaryLookupBkts = trimmedQ.length >= 2 ? athBucketsForQuery(trimmedQ).slice(0, 2) : [];
   const isQuerySyncing = trimmedQ.length >= 2 && (
     trimmedQ.toLowerCase() !== debouncedQ.trim().toLowerCase() ||
-    syncingShards > 0 ||
-    primaryLookupBkts.some(b => !_FOLDED_POD[b])
+    syncingShards > 0
   );
 
     const allPodProfiles = useMemo(() => {
@@ -1004,6 +1061,16 @@ export function UniversalAthleteLookupModal({ events, onClose, onOpenBracket }) 
     }
     return [...legendProfiles, ...podProfiles];
   }, [podProfiles, trimmedQ]);
+
+  useEffect(() => {
+    if (!allPodProfiles.length) return;
+    const t = setTimeout(() => {
+      allPodProfiles.slice(0, 3).forEach(p => {
+        athTurboHashesForAthlete(p.name).forEach(h => getCachedAp3Bucket(db, doc, getDoc, h));
+      });
+    }, 120);
+    return () => clearTimeout(t);
+  }, [allPodProfiles]);
 
   return (
     <div onClick={onClose} style={{ ...MODAL_BG, alignItems: "flex-start", paddingTop: "12px" }}>

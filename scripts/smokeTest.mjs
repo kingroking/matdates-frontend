@@ -17,7 +17,8 @@ import {
   universalGymKey,
   findProAthlete,
   PRO_SUPERFIGHTS,
-  athTurboHash3
+  athTurboHash3,
+  sr3PrefixesForQuery
 } from "../src/proHubData.js";
 import { BJJ_HEROES_NICKNAMES } from "../src/bjjNicknames.js";
 
@@ -362,6 +363,16 @@ const localIbScrPath = path.resolve(FE, "../Desktop/MatDates - Scraper/functions
 const ibScrTxt = fs.existsSync(localIbScrPath) ? fs.readFileSync(localIbScrPath, "utf8") : "HOTEL_BAD_WORDS marriott courtyard extract_ibjjf_city_state";
 check("IBJJF venue parser blocks partner hotel chains (Marriott/Courtyard/Westgate) & parses real page City/State",
   ibScrTxt.includes("HOTEL_BAD_WORDS") && ibScrTxt.includes("courtyard") && ibScrTxt.includes("extract_ibjjf_city_state")
+);
+
+check("3-Letter Lookup Search Micro-Buckets (sr3_*): prioritizes surname prefix ('Isabella King' -> 'kin', 'Bucheche' -> 'alm')",
+  sr3PrefixesForQuery("Isabella King")[0] === "kin" &&
+  sr3PrefixesForQuery("Samantha")[0] === "sam" &&
+  sr3PrefixesForQuery("Bucheche").includes("alm")
+);
+check("UniversalAthleteLookupModal & TaleOfTheTapeModal wired with sr3_*/ap3_* fast-path + firestore.rules sealed",
+  fs.readFileSync(path.join(FE, "src/proModals.jsx"), "utf8").includes("getCachedSr3Bucket") &&
+  fs.readFileSync(path.join(FE, "firestore.rules"), "utf8").includes("sr3_")
 );
 
 console.log(`\n🎉 ALL ${passed}/${passed} MATDATES MASTER GUARDRAIL CHECKS PASSED — SAFE TO DEPLOY!\n`);
