@@ -1,4 +1,5 @@
-import { formatEventLoc } from "../src/locationFmt.js";
+import {
+  formatEventLoc } from "../src/locationFmt.js";
 import fs from "fs";
 import path from "path";
 import {
@@ -19,7 +20,9 @@ import {
   findProAthlete,
   PRO_SUPERFIGHTS,
   athTurboHash3,
-  sr3PrefixesForQuery
+  sr3PrefixesForQuery,
+  buildLookupFastKey,
+  canShareLookupSlot
 } from "../src/proHubData.js";
 import { BJJ_HEROES_NICKNAMES } from "../src/bjjNicknames.js";
 
@@ -388,6 +391,23 @@ check("IBJJF structured Location parser strips OneTrust cookie banners, blocks s
   ibLocTxt.includes("onetrust-consent-sdk") &&
   ibLocTxt.includes("extract_ibjjf_location_details") &&
   formatEventLoc({ venue: "Cookie Preferences Center", location: "Nagoya, Japan" }) === "Nagoya, Japan"
+);
+
+// Verify 'joao bastos' NEVER lets Adult 'João Gabriel Gonçalves Bastos' swallow Youth 'João Lucas Bastos'!
+const jbLucasKey = buildLookupFastKey("João Lucas Bastos");
+const jbGabrielKey = buildLookupFastKey("João Gabriel Gonçalves Bastos");
+const jbInitKey = buildLookupFastKey("J. Bastos");
+const jbMergedList = consolidateAthleteProfiles([
+  { name: "João Lucas Bastos", academy: "Bruno Bastos Association", g: 2, s: 0, b: 0, hg: 1, hs: 0, hb: 0, histCount: 1, _hasYouth: true, events: [], histEvents: [] },
+  { name: "J. Bastos", academy: "LEAD BJJ", g: 3, s: 2, b: 0, hg: 12, hs: 5, hb: 5, histCount: 22, _hasYouth: true, events: [], histEvents: [] },
+  { name: "João Gabriel Gonçalves Bastos", academy: "Bemjitsu academy", g: 0, s: 0, b: 0, hg: 0, hs: 0, hb: 3, histCount: 3, _hasAdult: true, events: [], histEvents: [] }
+]);
+check("Middle-name Lookup collision guard ('joao bastos' keeps 'João Lucas Bastos' + 'J. Bastos' separate from Adult 'João Gabriel Gonçalves Bastos')",
+  jbLucasKey !== jbGabrielKey &&
+  jbInitKey === "init_j_bastos" &&
+  !canShareLookupSlot({ name: "João Lucas Bastos", academy: "Bruno Bastos Association", _hasYouth: true }, "João Gabriel Gonçalves Bastos", "Bemjitsu academy", "Male / Adult / Purple") &&
+  jbMergedList.some(p => p.name === "João Lucas Bastos" && p.g === 5 && p.s === 2) &&
+  jbMergedList.some(p => p.name === "João Gabriel Gonçalves Bastos" && p.g === 0)
 );
 
 console.log(`\n🎉 ALL ${passed}/${passed} MATDATES MASTER GUARDRAIL CHECKS PASSED — SAFE TO DEPLOY!\n`);

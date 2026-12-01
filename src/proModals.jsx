@@ -3,7 +3,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { collection, addDoc, getDocs, query, where, doc, getDoc } from "firebase/firestore";
 import { db } from "./firebase";
 import { MatAlertModal, useWatchedAthletes } from "./MatAlertModal";
-import { foldStr, athBucket, athBucketsForQuery, smartAthleteMatch, canonicalPersonKey, sameCompetitorCluster, findProAthlete, PRO_SUPERFIGHTS, UPCOMING_UFC_SUPERFIGHTS, getDeadlineBadge, computeEliteSpotlight, universalGymKey, getGivenNameVariants, inferTargetGender, strictVerifiedAthleteRowMatch, cleanAcademyName, mergeInitialDuplicateProfiles, consolidateAthleteProfiles, resolveNicknameHit, fastNicknameRowMatch, stripEmbeddedNickname, extractEmbeddedNickname, matchesYouthInitial, isUmbrellaAcademyName, getCachedShardItems, getCachedQueryOnce, athTurboHashesForAthlete, getCachedAp3Bucket, sr3PrefixesForQuery, getCachedSr3Bucket } from "./proHubData";
+import { foldStr, athBucket, athBucketsForQuery, smartAthleteMatch, canonicalPersonKey, sameCompetitorCluster, findProAthlete, PRO_SUPERFIGHTS, UPCOMING_UFC_SUPERFIGHTS, getDeadlineBadge, computeEliteSpotlight, universalGymKey, getGivenNameVariants, inferTargetGender, strictVerifiedAthleteRowMatch, cleanAcademyName, mergeInitialDuplicateProfiles, consolidateAthleteProfiles, resolveNicknameHit, fastNicknameRowMatch, stripEmbeddedNickname, extractEmbeddedNickname, matchesYouthInitial, isUmbrellaAcademyName, getCachedShardItems, getCachedQueryOnce, athTurboHashesForAthlete, getCachedAp3Bucket, sr3PrefixesForQuery, getCachedSr3Bucket, buildLookupFastKey, canShareLookupSlot } from "./proHubData";
 import { AthleteTrophyRoomModal } from "./proTrophyModal";
 
 const _FOLDED_POD = {};
@@ -850,31 +850,40 @@ export function UniversalAthleteLookupModal({ events, onClose, onOpenBracket }) 
     const qTerms = qFold.split(/\s+/).filter(Boolean);
     const map = new Map();
 
-    const makeFastKey = (nm) => {
-  const clean = stripEmbeddedNickname(nm);
-  const toks = foldStr(clean).replace(/\b(de|da|do|dos|das|jr|sr|ii|iii|iv)\b/g, " ")
-    .replace(/[^a-z\s]/g, " ").trim().split(/\s+/).filter(Boolean);
-  return toks.length >= 2 ? toks[0] + "_" + toks[toks.length - 1] : (toks[0] || foldStr(clean));
-};
+    const makeFastKey = (nm) => buildLookupFastKey(nm);
 
     const ensureProfile = (nm, ac, extra = {}) => {
       const pro = findProAthlete(nm);
       const rawNick = extractEmbeddedNickname(nm);
       const displayNm = pro ? pro.name : (stripEmbeddedNickname(nm) || nm);
       const displayAc = (pro && pro.academy) ? pro.academy : (ac || "");
-      const pk = makeFastKey(displayNm);
+      const basePk = makeFastKey(displayNm);
+      const divHint = extra.div || "";
+      const isY = extra.ag === "Y" || extra.ag === "YOUTH" || /\b(kids?|youth|teen|junior|pee[- ]?wee|mighty[- ]?mite|infantil|mirim|crian|boys|girls|grey|yellow|orange|green|amarela|laranja|cinza|verde)\b/i.test(divHint);
+      const isA = !isY && (extra.ag === "A" || extra.ag === "ADULT" || /\b(adult|adulto|master|purple|roxa|brown|marrom|black|preta)\b/i.test(divHint));
+
+      let pk = basePk;
       let rec = map.get(pk);
+      let suffix = 2;
+      while (rec && !canShareLookupSlot(rec, displayNm, displayAc, divHint)) {
+        pk = basePk + "__" + (suffix++);
+        rec = map.get(pk);
+      }
+
       if (!rec) {
         rec = {
           name: displayNm,
           academy: displayAc,
           g: 0, s: 0, b: 0, hg: pro?.careerG || 0, hs: pro?.careerS || 0, hb: pro?.careerB || 0,
           events: [], histEvents: [],
+          _hasYouth: isY, _hasAdult: isA,
           proTitles: pro ? pro.titles : extra.proTitles || null,
           claimed: Boolean(extra.claimed), nickVerified: Boolean(extra.nickVerified), ...(rawNick ? { nickname: rawNick } : {}), seen: new Set()
         };
         map.set(pk, rec);
       } else {
+        if (isY) rec._hasYouth = true;
+        if (isA) rec._hasAdult = true;
         if (displayNm.length > rec.name.length && !/^[a-z]\./i.test(displayNm)) rec.name = displayNm;
         if (extra.claimed) rec.claimed = true;
         if (extra.nickVerified) rec.nickVerified = true;
@@ -919,7 +928,7 @@ export function UniversalAthleteLookupModal({ events, onClose, onOpenBracket }) 
       for (let i = 0; i < sr3Rows.length; i++) {
         const s = sr3Rows[i];
         if (!fastRowMatches(s._nf || "", s._af || "", qFold, qTerms)) continue;
-        const rec = ensureProfile(s.n, s.a);
+        const rec = ensureProfile(s.n, s.a, { ag: s.ag });
         const sk = "sr3|" + s._nf + "|" + s._af + "|" + (s.ag || "");
         if (rec.seen.has(sk)) continue;
         rec.seen.add(sk);
@@ -942,10 +951,10 @@ export function UniversalAthleteLookupModal({ events, onClose, onOpenBracket }) 
       for (let i = 0; i < arr.length; i++) {
         const m = arr[i];
         if (!fastRowMatches(m._nf || "", m._af || "", qFold, qTerms)) continue;
-        const rec = ensureProfile(m.n, m.a);
+        const rec = ensureProfile(m.n, m.a, { div: m.d, ag: m.ag });
         if (m.isRosterEntry) continue;
         const gTarget = inferTargetGender(rec.name, rec.events);
-        const recIsYouth = rec.events.some(e => e.ag === "YOUTH" || /\b(kids?|youth|teen|junior|pee[- ]?wee|boys|girls|grey|yellow|orange|green)\b/i.test(e.d || ""));
+        const recIsYouth = Boolean(rec._hasYouth) || rec.events.some(e => e.ag === "YOUTH" || /\b(kids?|youth|teen|junior|pee[- ]?wee|boys|girls|grey|yellow|orange|green)\b/i.test(e.d || ""));
         if (!strictVerifiedAthleteRowMatch(m.n, m.a, m.d, rec.name, m.isHist ? rec.academy : (rec.academy || m.a), gTarget, { isYouth: recIsYouth, evName: m.ev || "" }) &&
             !strictVerifiedAthleteRowMatch(m.n, m.a, m.d, rec.name, "", gTarget, { isYouth: recIsYouth, evName: m.ev || "" })) continue;
         const dk = foldStr(m.ev) + "|" + foldStr(m.d) + "|" + m.p;

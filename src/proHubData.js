@@ -1262,9 +1262,10 @@ export function mergeInitialDuplicateProfiles(profiles) {
     );
     if (cands.length === 1) {
       const target = cands[0].p;
+      const bothHaveFullEvs = (target.events || []).length > 0 && (ab.p.events || []).length > 0;
       const mergedEvs = dedupeVerifiedMedals([...(target.events || []), ...(ab.p.events || [])]);
       target.events = mergedEvs;
-      if (mergedEvs.length > 0) {
+      if (bothHaveFullEvs) {
         target.g = mergedEvs.reduce((acc, x) => acc + (x.mg !== undefined ? Number(x.mg) : (Number(x.p) === 1 ? 1 : 0)), 0);
         target.s = mergedEvs.reduce((acc, x) => acc + (x.ms !== undefined ? Number(x.ms) : (Number(x.p) === 2 ? 1 : 0)), 0);
         target.b = mergedEvs.reduce((acc, x) => acc + (x.mb !== undefined ? Number(x.mb) : (Number(x.p) >= 3 ? 1 : 0)), 0);
@@ -1273,7 +1274,19 @@ export function mergeInitialDuplicateProfiles(profiles) {
         target.s = (target.s || 0) + (ab.p.s || 0);
         target.b = (target.b || 0) + (ab.p.b || 0);
       }
-      target.histCount = (target.histCount || 0) + (ab.p.histCount || 0);
+      const mergedHist = dedupeVerifiedMedals([...(target.histEvents || []), ...(ab.p.histEvents || [])]);
+      target.histEvents = mergedHist;
+      if ((target.histEvents || []).length > 0 && (ab.p.histEvents || []).length > 0) {
+        target.hg = mergedHist.reduce((acc, x) => acc + (Number(x.p) === 1 ? 1 : 0), 0);
+        target.hs = mergedHist.reduce((acc, x) => acc + (Number(x.p) === 2 ? 1 : 0), 0);
+        target.hb = mergedHist.reduce((acc, x) => acc + (Number(x.p) >= 3 ? 1 : 0), 0);
+        target.histCount = mergedHist.length;
+      } else {
+        target.hg = (target.hg || 0) + (ab.p.hg || 0);
+        target.hs = (target.hs || 0) + (ab.p.hs || 0);
+        target.hb = (target.hb || 0) + (ab.p.hb || 0);
+        target.histCount = (target.histCount || 0) + (ab.p.histCount || 0);
+      }
       if (ab.p.nickVerified) target.nickVerified = true;
       if (ab.p.academy && (!target.academy || (isUmbrellaAcademyName(target.academy) && !isUmbrellaAcademyName(ab.p.academy)))) {
         target.academy = cleanAcademyName(ab.p.academy);
@@ -1884,4 +1897,29 @@ export async function getCachedSr3Bucket(dbRef, docFn, getDocFn, p3) {
   });
   _SR3_MEM_CACHE.set(p3, p);
   return p;
+}
+
+export function buildLookupFastKey(nm) {
+  const clean = stripEmbeddedNickname(nm || "");
+  const folded = foldStr(clean).replace(/\b(de|da|do|dos|das|del|jr|sr|ii|iii|iv|filho|neto)\b/g, " ").trim();
+  if (/^[a-z]\.\s+[a-z]{2,}/.test(folded)) {
+    const parts = folded.replace(/[^a-z\s.]/g, " ").trim().split(/\s+/).filter(Boolean);
+    return "init_" + parts[0][0] + "_" + parts[parts.length - 1].replace(/[^a-z]/g, "");
+  }
+  const toks = folded.replace(/[^a-z\s]/g, " ").trim().split(/\s+/).filter(Boolean);
+  return toks.join("_") || folded;
+}
+
+export function canShareLookupSlot(rec, candNm, candAc, candDiv = "") {
+  const cYouth = /\b(kids?|youth|teen|junior|pee[- ]?wee|mighty[- ]?mite|infantil|mirim|crian|boys|girls|grey|yellow|orange|green|amarela|laranja|cinza|verde)\b/i.test(candDiv || "");
+  const cAdult = /\b(adult|adulto|master|purple|roxa|brown|marrom|black|preta)\b/i.test(candDiv || "") && !cYouth;
+  if (rec._hasYouth && cAdult) return false;
+  if (rec._hasAdult && cYouth) return false;
+  if (!sameCompetitorCluster(rec.name, rec.academy, candNm, candAc)) {
+    // Allow exact full-name gym switch within same age era (e.g. Supreme -> Atlas), block different middle names or foreign initials
+    const f1 = foldStr(stripEmbeddedNickname(rec.name)).replace(/[^a-z\s]/g, " ").trim();
+    const f2 = foldStr(stripEmbeddedNickname(candNm)).replace(/[^a-z\s]/g, " ").trim();
+    if (f1 !== f2 || /^[a-z]\s/.test(f1) || f1.split(/\s+/).length < 2) return false;
+  }
+  return true;
 }
