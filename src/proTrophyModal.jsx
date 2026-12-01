@@ -6,7 +6,7 @@ const TrophyShareStudioModal = React.lazy(() => import("./trophyShareStudio"));
 import { collection, doc, getDoc, getDocs, setDoc, query, where, arrayUnion } from "firebase/firestore";
 import { db, auth } from "./firebase";
 import { addDoc } from "firebase/firestore";
-import { foldStr, athBucket, athBucketsForQuery, smartAthleteMatch, matchesYouthInitial, computeEliteSpotlight, findProAthlete, resolveBjjHeroesUrl, PRO_SUPERFIGHTS, BJJ_BELT_GROUPS, normalizeBeltValue, getBeltVisualSpec, universalGymKey, inferTargetGender, strictVerifiedAthleteRowMatch, cleanAcademyName, dedupeVerifiedMedals, getCachedShardItems, getCachedQueryOnce } from "./proHubData";
+import { foldStr, athBucket, athBucketsForQuery, smartAthleteMatch, matchesYouthInitial, computeEliteSpotlight, findProAthlete, resolveBjjHeroesUrl, PRO_SUPERFIGHTS, BJJ_BELT_GROUPS, normalizeBeltValue, getBeltVisualSpec, universalGymKey, inferTargetGender, strictVerifiedAthleteRowMatch, cleanAcademyName, dedupeVerifiedMedals, getCachedShardItems, getCachedQueryOnce, athTurboHashesForAthlete, getCachedAp3Bucket } from "./proHubData";
 
 let _trLiveEvDates = null;
 function loadTrEventDates(dbRef, collectionFn, getDocsFn) {
@@ -917,9 +917,35 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
       return outH.length;
     };
 
-    // Wave 1 Priority: Fetch primary surname bucket FIRST before any secondary or background queries!
+    // Wave 1 Turbo Fast-Path (~150ms): Single ~20 KB getDoc() on ap3_{hash3} delivering 2026 + All-Time + Official #Ranks!
+    // Automatically falls back to legacy 2-letter shards ONLY if ap3_{hash3} doc is missing.
+    let ap3RankHandled = false;
     (async () => {
       try {
+        const h3List = athTurboHashesForAthlete(nm);
+        if (h3List.length > 0) {
+          const apDocs = (await Promise.all(h3List.map(h => getCachedAp3Bucket(db, doc, getDoc, h)))).filter(Boolean);
+          if (apDocs.length > 0) {
+            const pFast = apDocs.flatMap(d => d.items26 || []);
+            const hFast = apDocs.flatMap(d => d.itemsHist || []);
+            const rFast = apDocs.flatMap(d => d.itemsRank || []);
+            const isYouthDetected = !proSeed && (
+              (cached?.jitsUrl && String(cached.jitsUrl).toLowerCase().includes("jits.gg")) ||
+              (cached?.age && Number(cached.age) > 0 && Number(cached.age) < 18) ||
+              /\b(grey|gray|yellow|orange|green|kids?|youth|teen|junior|pee[- ]?wee)\b/i.test(cached?.belt || "") ||
+              pFast.some(it => foldStr(it.n) === foldStr(nm) && (it.ag === "YOUTH" || /\b(kids?|youth|teen|junior|pee[- ]?wee|boys|girls|grey|yellow|orange|green)\b/i.test(it.d || "")))
+            );
+            apply2026Arrays([pFast]);
+            applyHistArrays([hFast], isYouthDetected);
+            if (!cancelled) {
+              setRawFedShardItems(rFast);
+              ap3RankHandled = true;
+              setMedalsLoading(false);
+            }
+            return;
+          }
+        }
+        // Fallback safety net if ap3_* doc is ever not yet built
         if (bkts.length > 0) {
           const [p0, h0] = await Promise.all([
             getCachedShardItems(db, collection, query, where, getDocs, "__a2_" + bkts[0] + "__"),
@@ -964,7 +990,7 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
           }
         }).catch(() => {});
       }
-      Promise.all(bkts.slice(0, 3).map(b => getCachedShardItems(db, collection, query, where, getDocs, "__f2_" + b + "__"))).then(arrays => {
+      if (!ap3RankHandled) Promise.all(bkts.slice(0, 3).map(b => getCachedShardItems(db, collection, query, where, getDocs, "__f2_" + b + "__"))).then(arrays => {
         if (cancelled) return;
         const flat = [];
         arrays.forEach(arr => (arr || []).forEach(it => flat.push(it)));

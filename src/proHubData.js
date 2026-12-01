@@ -1778,3 +1778,67 @@ export function resolveBjjHeroesUrl(rawName) {
   }
   return "";
 }
+
+// ============================================================================
+// 1-READ ATHLETE TURBO BUCKET (ap3_000 .. ap3_fff): ~20 KB single getDoc()!
+// ============================================================================
+const _AP3_MEM_CACHE = new Map();
+
+export function athTurboHash3(nm) {
+  const cleaned = foldStr(stripEmbeddedNickname(nm || ""))
+    .replace(/\([^)]{1,25}\)/g, " ")
+    .replace(/\b(de|da|do|dos|das|del|jr|sr|ii|iii|iv|filho|neto)\b/g, " ")
+    .replace(/[^a-z\s]/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!cleaned.length) return "";
+  const key = cleaned.length >= 2 ? (cleaned[0][0] + "|" + cleaned[cleaned.length - 1]) : cleaned[0];
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return (h & 0xfff).toString(16).padStart(3, "0");
+}
+
+export function athTurboHashesForAthlete(nm) {
+  const out = new Set();
+  const hMain = athTurboHash3(nm);
+  if (hMain) out.add(hMain);
+  for (const hit of resolveNicknameHit(nm || "")) {
+    const hNick = athTurboHash3(hit.n);
+    if (hNick) out.add(hNick);
+  }
+  const pro = findProAthlete(nm);
+  if (pro) {
+    const hPro = athTurboHash3(pro.name);
+    if (hPro) out.add(hPro);
+  }
+  return Array.from(out);
+}
+
+export async function getCachedAp3Bucket(dbRef, docFn, getDocFn, h3) {
+  if (!h3) return null;
+  if (_AP3_MEM_CACHE.has(h3)) return _AP3_MEM_CACHE.get(h3);
+  const p = (async () => {
+    const snap = await getDocFn(docFn(dbRef, "event_competitors", "ap3_" + h3));
+    if (!snap.exists()) return null;
+    const raw = snap.data() || {};
+    const data = raw.z ? JSON.parse(raw.z) : { ...raw };
+    if (raw.hasOverflow) {
+      const ovSnap = await getDocFn(docFn(dbRef, "event_competitors", "ap3_" + h3 + "_ov1")).catch(() => null);
+      if (ovSnap && ovSnap.exists()) {
+        const ovRaw = ovSnap.data() || {};
+        const ovParsed = ovRaw.z ? JSON.parse(ovRaw.z) : ovRaw;
+        data.itemsHist = [...(data.itemsHist || []), ...(ovParsed.itemsHist || [])];
+      }
+    }
+    return data;
+  })().catch(() => {
+    _AP3_MEM_CACHE.delete(h3);
+    return null;
+  });
+  _AP3_MEM_CACHE.set(h3, p);
+  return p;
+}

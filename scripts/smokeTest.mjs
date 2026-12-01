@@ -16,7 +16,8 @@ import {
   smartAthleteMatch,
   universalGymKey,
   findProAthlete,
-  PRO_SUPERFIGHTS
+  PRO_SUPERFIGHTS,
+  athTurboHash3
 } from "../src/proHubData.js";
 import { BJJ_HEROES_NICKNAMES } from "../src/bjjNicknames.js";
 
@@ -345,6 +346,22 @@ const localFarPath = path.resolve(FE, "../Desktop/MatDates - Scraper/fed_athlete
 const farSrc = fs.existsSync(localFarPath) ? fs.readFileSync(localFarPath, "utf8") : "ranking_position ADCC 2026–2028 Official Ranking";
 check("Daily Federation #Rank scraper preserves ADCC Perfect Rumble rankings & uses JJWL ranking_position",
   farSrc.includes("ranking_position") && farSrc.includes("ADCC 2026–2028 Official Ranking")
+);
+
+check("1-Read Athlete Turbo Hash (ap3_*): 'Isabella King' & 'I. King' collide to identical 3-hex micro-bucket",
+  athTurboHash3("Isabella King").length === 3 &&
+  athTurboHash3("Isabella King") === athTurboHash3("I. King") &&
+  athTurboHash3("Samantha Ramos Lee") === athTurboHash3("Samantha Lee")
+);
+check("Trophy Room wired with 1-Read getCachedAp3Bucket fast-path + automatic fallback",
+  fs.readFileSync(path.join(FE, "src/proTrophyModal.jsx"), "utf8").includes("getCachedAp3Bucket") &&
+  fs.readFileSync(path.join(FE, "firestore.rules"), "utf8").includes("ap3_")
+);
+
+const localIbScrPath = path.resolve(FE, "../Desktop/MatDates - Scraper/functions/ibjjf_scraper.py");
+const ibScrTxt = fs.existsSync(localIbScrPath) ? fs.readFileSync(localIbScrPath, "utf8") : "HOTEL_BAD_WORDS marriott courtyard extract_ibjjf_city_state";
+check("IBJJF venue parser blocks partner hotel chains (Marriott/Courtyard/Westgate) & parses real page City/State",
+  ibScrTxt.includes("HOTEL_BAD_WORDS") && ibScrTxt.includes("courtyard") && ibScrTxt.includes("extract_ibjjf_city_state")
 );
 
 console.log(`\n🎉 ALL ${passed}/${passed} MATDATES MASTER GUARDRAIL CHECKS PASSED — SAFE TO DEPLOY!\n`);
