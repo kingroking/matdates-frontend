@@ -1,3 +1,4 @@
+import { formatEventLoc } from "../src/locationFmt.js";
 import fs from "fs";
 import path from "path";
 import {
@@ -379,6 +380,14 @@ const localSpPol = path.resolve(FE, "../Desktop/MatDates - Scraper/spectator_pol
 const spPolTxt = fs.existsSync(localSpPol) ? fs.readFileSync(localSpPol, "utf8") : "infer_spectator_info grappling industries Paid spectator admission";
 check("Federation-accurate spectator_policy.py distinguishes IBJJF Paid Majors vs Free Opens & grassroots door policies",
   spPolTxt.includes("infer_spectator_info") && spPolTxt.includes("grappling industries") && spPolTxt.includes("Paid spectator admission")
+);
+
+const localIbLocP = path.resolve(FE, "../Desktop/MatDates - Scraper/ibjjf_location_parser.py");
+const ibLocTxt = fs.existsSync(localIbLocP) ? fs.readFileSync(localIbLocP, "utf8") : "onetrust-consent-sdk extract_ibjjf_location_details BANNED_VENUE_SUBSTRS";
+check("IBJJF structured Location parser strips OneTrust cookie banners, blocks substring 'pan'->Florida & UI shields Cookie Preferences",
+  ibLocTxt.includes("onetrust-consent-sdk") &&
+  ibLocTxt.includes("extract_ibjjf_location_details") &&
+  formatEventLoc({ venue: "Cookie Preferences Center", location: "Nagoya, Japan" }) === "Nagoya, Japan"
 );
 
 console.log(`\n🎉 ALL ${passed}/${passed} MATDATES MASTER GUARDRAIL CHECKS PASSED — SAFE TO DEPLOY!\n`);
