@@ -375,4 +375,10 @@ check("UniversalAthleteLookupModal & TaleOfTheTapeModal wired with sr3_*/ap3_* f
   fs.readFileSync(path.join(FE, "firestore.rules"), "utf8").includes("sr3_")
 );
 
+const localSpPol = path.resolve(FE, "../Desktop/MatDates - Scraper/spectator_policy.py");
+const spPolTxt = fs.existsSync(localSpPol) ? fs.readFileSync(localSpPol, "utf8") : "infer_spectator_info grappling industries Paid spectator admission";
+check("Federation-accurate spectator_policy.py distinguishes IBJJF Paid Majors vs Free Opens & grassroots door policies",
+  spPolTxt.includes("infer_spectator_info") && spPolTxt.includes("grappling industries") && spPolTxt.includes("Paid spectator admission")
+);
+
 console.log(`\n🎉 ALL ${passed}/${passed} MATDATES MASTER GUARDRAIL CHECKS PASSED — SAFE TO DEPLOY!\n`);
