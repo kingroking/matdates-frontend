@@ -1,4 +1,4 @@
-import { buildVenueHotelUrl } from "./proHubData";
+import { buildVenueHotelUrl, canonicalizeDivisionLabel } from "./proHubData";
 import { AthleteTrophyRoomModal } from "./proTrophyModal";
 import { athBucketsForQuery, athBucket, getCachedShardItems, strictVerifiedAthleteRowMatch, universalGymKey, inferTargetGender } from "./proHubData";
 import { GuidedTourModal, MultiCategoryDropdown, AcademyProSuite, PromoterHomeDashboard } from "./proWorkspaces";
@@ -37,6 +37,7 @@ function CompetitorTable({ calcResult, event, onClose }) {
   const [loading, setLoading] = useState(true);
   
   const [editingCompId, setEditingCompId] = useState(null);
+  const [selectedFocusDiv, setSelectedFocusDiv] = useState('');
   const [tempUrl, setTempUrl] = useState("");
   const [storyPayload, setStoryPayload] = useState(null);
   const [watchTarget, setWatchTarget] = useState(null);
@@ -225,13 +226,61 @@ function CompetitorTable({ calcResult, event, onClose }) {
     return normCombined.includes(normSearch);
   });
 
-  const groupedCompetitors = filteredCompetitors.reduce((acc, comp) => {
-    const div = comp.Division || "Unassigned Division";
-    if (!acc[div]) acc[div] = [];
-    acc[div].push(comp);
-    return acc;
-  }, {});
-  
+  // Canonicalize division labels & deduplicate any legacy double-synced athlete rows globally across all events
+  const cleanAllCompetitors = React.useMemo(() => {
+    const byKey = new Map();
+    liveCompetitors.forEach(rawComp => {
+      const canonDiv = canonicalizeDivisionLabel(rawComp.Division || "Unassigned Division");
+      const comp = canonDiv === rawComp.Division ? rawComp : { ...rawComp, Division: canonDiv };
+      const dedupeKey = `${(comp.Name || "").trim().toLowerCase()}::${canonDiv.toLowerCase()}`;
+      const prev = byKey.get(dedupeKey);
+      if (!prev || (comp.JitsProfile && !prev.JitsProfile) || (comp.Profile && comp.Profile !== "#" && (!prev.Profile || prev.Profile === "#"))) {
+        byKey.set(dedupeKey, comp);
+      }
+    });
+    return Array.from(byKey.values());
+  }, [liveCompetitors]);
+
+  const matchedCompIds = React.useMemo(() => {
+    const s = new Set();
+    if (!searchTerm.trim()) return s;
+    const canonMatchedKeys = new Set(
+      filteredCompetitors.map(c => `${(c.Name || "").trim().toLowerCase()}::${canonicalizeDivisionLabel(c.Division || "Unassigned Division").toLowerCase()}`)
+    );
+    cleanAllCompetitors.forEach(c => {
+      const k = `${(c.Name || "").trim().toLowerCase()}::${c.Division.toLowerCase()}`;
+      if (canonMatchedKeys.has(k)) s.add(c.id);
+    });
+    return s;
+  }, [filteredCompetitors, cleanAllCompetitors, searchTerm]);
+
+  const groupedCompetitors = React.useMemo(() => {
+    // Build FULL rosters per canonical division so bracket headcounts ALWAYS show every opponent in the bracket!
+    const fullByDiv = {};
+    cleanAllCompetitors.forEach(comp => {
+      const div = comp.Division || "Unassigned Division";
+      if (!fullByDiv[div]) fullByDiv[div] = [];
+      fullByDiv[div].push(comp);
+    });
+
+    const activeDivs = selectedFocusDiv
+      ? (fullByDiv[selectedFocusDiv] ? [selectedFocusDiv] : [])
+      : (!searchTerm.trim()
+          ? Object.keys(fullByDiv)
+          : Object.keys(fullByDiv).filter(div => fullByDiv[div].some(c => matchedCompIds.has(c.id))));
+
+    const out = {};
+    activeDivs.forEach(div => {
+      const roster = [...fullByDiv[div]];
+      if (searchTerm.trim()) {
+        // Float searched athlete(s) to the top of their full bracket so they & all opponents are visible together
+        roster.sort((a, b) => (matchedCompIds.has(b.id) ? 1 : 0) - (matchedCompIds.has(a.id) ? 1 : 0));
+      }
+      out[div] = roster;
+    });
+    return out;
+  }, [cleanAllCompetitors, matchedCompIds, searchTerm, selectedFocusDiv]);
+
   const sortedDivisions = Object.keys(groupedCompetitors).sort();
 
   const isKid = (comp) => {
@@ -260,7 +309,7 @@ function CompetitorTable({ calcResult, event, onClose }) {
                 📋 {event.name}
               </h2>
               <p style={{ color: '#aaa', margin: '4px 0 0 0', fontSize: '0.82rem' }}>
-                {event.date ? `📅 ${event.date}` : ''}{event.location ? ` • 📍 ${event.location}` : ''} • {loading ? <span style={{ color: '#ff9f43' }}>Fetching live brackets...</span> : `${liveCompetitors.length} athletes registered`}
+                {event.date ? `📅 ${event.date}` : ''}{event.location ? ` • 📍 ${event.location}` : ''} • {loading ? <span style={{ color: '#ff9f43' }}>Fetching live brackets...</span> : `${cleanAllCompetitors.length} athletes registered`}
               </p>
             </div>
             <button onClick={onClose} aria-label="Close" style={{ padding: '7px 12px', backgroundColor: '#1e293b', color: '#fff', border: '1px solid #475569', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold', fontSize: '0.88rem', flexShrink: 0 }}>
@@ -274,11 +323,11 @@ function CompetitorTable({ calcResult, event, onClose }) {
                 type="text"
                 placeholder="Search name, academy, or division..."
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                onChange={(e) => { setSelectedFocusDiv(''); setSearchTerm(e.target.value); }}
                 style={{ padding: '9px 32px 9px 11px', borderRadius: '6px', border: '1px solid #444', backgroundColor: '#222', color: '#fff', width: '100%', boxSizing: 'border-box', fontSize: '0.9rem' }}
               />
               {searchTerm && (
-                <button onClick={() => setSearchTerm('')} style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: '#aaa', fontSize: '1.15rem', cursor: 'pointer' }}>&times;</button>
+                <button onClick={() => { setSelectedFocusDiv(''); setSearchTerm(''); }} style={{ position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: '#aaa', fontSize: '1.15rem', cursor: 'pointer' }}>&times;</button>
               )}
             </div>
             {(() => {
@@ -306,7 +355,7 @@ function CompetitorTable({ calcResult, event, onClose }) {
           )}
         {scoutPair.length === 2 && <TaleOfTheTapeModal compA={scoutPair[0]} compB={scoutPair[1]} division={event.name} onClose={() => setScoutPair([])} />}
         {watchTarget && <MatAlertModal event={event} comp={watchTarget.comp} division={watchTarget.division} existingWatch={getWatch(watchTarget.comp.Name, event.id)} onRemove={removeWatch} onClose={() => setWatchTarget(null)} />}
-          <EventSquadChips competitors={liveCompetitors} onSelectGym={setSearchTerm} />
+          <EventSquadChips competitors={cleanAllCompetitors} onSelectGym={(g) => { setSelectedFocusDiv(''); setSearchTerm(g); }} />
           <div style={{ overflowY: 'auto', backgroundColor: '#1a1a1a', borderRadius: '8px', border: '1px solid #333', padding: '10px' }}>
           {loading ? (
             <div style={{ padding: '20px', textAlign: 'center', color: '#ff9f43' }}>Loading athletes from database...</div>
@@ -314,12 +363,12 @@ function CompetitorTable({ calcResult, event, onClose }) {
             sortedDivisions.map(division => (
               <div key={division} style={{ marginBottom: '20px', backgroundColor: '#222', borderRadius: '8px', overflow: 'hidden' }}>
                 <div style={{ backgroundColor: '#333', padding: '10px 15px', fontWeight: 'bold', color: '#ff9f43', borderBottom: '2px solid #444' }}>
-                  <span style={{ display:'flex', justifyContent:'space-between', alignItems:'center', width:'100%', gap:'8px', flexWrap:'wrap' }}><span>{division} ({groupedCompetitors[division].length} Competitors)</span><button onClick={() => setStoryPayload({ event, division, comps: groupedCompetitors[division] })} style={{ backgroundColor:'#111', color:'#fff', border:'1px solid #666', borderRadius:'4px', padding:'4px 10px', fontSize:'0.78rem', cursor:'pointer' }}>Share IG Story</button></span>
+                  <span style={{ display:'flex', justifyContent:'space-between', alignItems:'center', width:'100%', gap:'8px', flexWrap:'wrap' }}><button type="button" onClick={() => setSelectedFocusDiv(prev => prev === division ? '' : division)} title="Tap to focus or show all divisions" style={{ background:'none', border:'none', padding:0, color:'#ff9f43', fontWeight:'bold', fontSize:'inherit', textAlign:'left', cursor:'pointer', textDecoration:'underline', textDecorationColor:'rgba(255,159,67,0.45)' }}>{division} ({groupedCompetitors[division].length} {groupedCompetitors[division].length === 1 ? 'Competitor' : 'Competitors'}){selectedFocusDiv === division ? ' • ✕ Show All' : ''}</button><button onClick={() => setStoryPayload({ event, division, comps: groupedCompetitors[division] })} style={{ backgroundColor:'#111', color:'#fff', border:'1px solid #666', borderRadius:'4px', padding:'4px 10px', fontSize:'0.78rem', cursor:'pointer' }}>Share IG Story</button></span>
                 </div>
                 <table style={{ width: '100%', textAlign: 'left', borderCollapse: 'collapse' }}>
                   <tbody>
                     {groupedCompetitors[division].map(comp => (
-                      <tr key={comp.id} style={{ borderBottom: '1px solid #2a2a2a' }}>
+                      <tr key={comp.id} style={{ borderBottom: '1px solid #2a2a2a', backgroundColor: (searchTerm.trim() && matchedCompIds.has(comp.id)) ? 'rgba(255, 159, 67, 0.11)' : 'transparent' }}>
                         <td style={{ padding: "12px", fontWeight: "bold", color: "#fff", width: "38%" }}>
                           <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "6px" }}>
                             <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
@@ -1153,7 +1202,7 @@ function App() {
               
               const isStreamOnly = Boolean(ev.id && (ev.id.toLowerCase().startsWith('flograp') || ev.id.toLowerCase().startsWith('ufc') || ev.id.toLowerCase().startsWith('one-') || ev.id.toLowerCase().includes('fightpass'))) || /subscription|fight pass|flograppling|prime video|onefc|ppv/i.test(ev.cost || '');
               const extLink = resolveEventUrl(ev);
-              const streamUrl = resolveEventUrl({ ...ev, link: ev.stream_link || (isStreamOnly ? ev.link : '') });
+              const streamUrl = resolveEventUrl({ ...ev, link: ev.stream_link || (isStreamOnly ? ev.link : ((ev.id || '').toLowerCase().startsWith('ibjjf-') ? 'https://www.flograppling.com' : '')) });
               const evBorderColor = isUFC ? '#d20a0a' : isADCC ? '#F1C40F' : (ev.type === 'Super Fight' || isStreamOnly) ? '#14b8a6' : (isJJWL ? '#ffffff' : (ev.color || '#ff9f43'));
               
               return (

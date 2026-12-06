@@ -1923,3 +1923,13 @@ export function canShareLookupSlot(rec, candNm, candAc, candDiv = "") {
   }
   return true;
 }
+
+
+export function canonicalizeDivisionLabel(rawDiv) {
+  const s = String(rawDiv || "").replace(/\s+/g, " ").trim();
+  if (!s) return "Unassigned Division";
+  return s.replace(
+    /^((?:White|Grey|Gray|Yellow|Orange|Green|Blue|Purple|Brown|Black)\s+Belt)\s*-\s*(?:White|Grey|Gray|Yellow|Orange|Green|Blue|Purple|Brown|Black)(?:\s+Belt)?\s*\/\s*/i,
+    "$1 - "
+  );
+}

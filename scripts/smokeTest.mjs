@@ -1,3 +1,4 @@
+import { canonicalizeDivisionLabel } from "../src/proHubData.js";
 import {
   formatEventLoc } from "../src/locationFmt.js";
 import fs from "fs";

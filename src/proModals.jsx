@@ -3,7 +3,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { collection, addDoc, getDocs, query, where, doc, getDoc } from "firebase/firestore";
 import { db } from "./firebase";
 import { MatAlertModal, useWatchedAthletes } from "./MatAlertModal";
-import { foldStr, athBucket, athBucketsForQuery, smartAthleteMatch, canonicalPersonKey, sameCompetitorCluster, findProAthlete, PRO_SUPERFIGHTS, UPCOMING_UFC_SUPERFIGHTS, getDeadlineBadge, computeEliteSpotlight, universalGymKey, getGivenNameVariants, inferTargetGender, strictVerifiedAthleteRowMatch, cleanAcademyName, mergeInitialDuplicateProfiles, consolidateAthleteProfiles, resolveNicknameHit, fastNicknameRowMatch, stripEmbeddedNickname, extractEmbeddedNickname, matchesYouthInitial, isUmbrellaAcademyName, getCachedShardItems, getCachedQueryOnce, athTurboHashesForAthlete, getCachedAp3Bucket, sr3PrefixesForQuery, getCachedSr3Bucket, buildLookupFastKey, canShareLookupSlot } from "./proHubData";
+import { foldStr, athBucket, athBucketsForQuery, smartAthleteMatch, canonicalPersonKey, sameCompetitorCluster, findProAthlete, PRO_SUPERFIGHTS, UPCOMING_UFC_SUPERFIGHTS, getDeadlineBadge, computeEliteSpotlight, universalGymKey, getGivenNameVariants, inferTargetGender, strictVerifiedAthleteRowMatch, cleanAcademyName, mergeInitialDuplicateProfiles, consolidateAthleteProfiles, resolveNicknameHit, fastNicknameRowMatch, stripEmbeddedNickname, extractEmbeddedNickname, matchesYouthInitial, isUmbrellaAcademyName, getCachedShardItems, getCachedQueryOnce, athTurboHashesForAthlete, getCachedAp3Bucket, sr3PrefixesForQuery, getCachedSr3Bucket, buildLookupFastKey, canShareLookupSlot, canonicalizeDivisionLabel } from "./proHubData";
 import { AthleteTrophyRoomModal } from "./proTrophyModal";
 
 const _FOLDED_POD = {};
@@ -249,7 +249,7 @@ export function WeekendWarRoomModal({ events, watches, onRemoveWatch, onWatchAth
       (watches || []).forEach(w => {
         if (w.eventId && w.eventId === ev.id && w.athleteName) {
           const k = foldStr(w.athleteName);
-          const status = w.finalResult || [w.lastMat, w.lastTime].filter(Boolean).join(" • ") || w.division || "Registered";
+          const status = w.finalResult || [w.lastMat, w.lastTime].filter(Boolean).join(" • ") || (w.division ? canonicalizeDivisionLabel(w.division) : "") || "Registered";
           matchedMap.set(k, { name: w.athleteName, academy: w.academy || "", detail: status, rawWatch: w });
         }
       });
@@ -259,7 +259,7 @@ export function WeekendWarRoomModal({ events, watches, onRemoveWatch, onWatchAth
         if (r.e === ev.id) {
           const k = foldStr(r.watchedName || r.n);
           if (!matchedMap.has(k)) {
-            matchedMap.set(k, { name: r.watchedName || r.n, academy: r.watchedAcad || r.a || "", detail: r.d || "Bracket Registered", rawWatch: { athleteName: r.watchedName || r.n, eventId: ev.id } });
+            matchedMap.set(k, { name: r.watchedName || r.n, academy: r.watchedAcad || r.a || "", detail: (r.d ? canonicalizeDivisionLabel(r.d) : "") || "Bracket Registered", rawWatch: { athleteName: r.watchedName || r.n, eventId: ev.id } });
           }
         }
       });
