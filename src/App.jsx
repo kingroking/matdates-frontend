@@ -921,8 +921,27 @@ function App() {
   };
 
   const mergedWithUfcCards = React.useMemo(() => {
-    const ids = new Set(events.map(e => e.id));
-    const extras = UPCOMING_UFC_SUPERFIGHTS.filter(u => !ids.has(u.id) && !events.some(e => (e.name || "").toLowerCase().includes("ufc bjj 14")));
+    const nowLocal = new Date();
+    const todayIso = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(2, '0')}-${String(nowLocal.getDate()).padStart(2, '0')}`;
+    const isStillActiveOrUpcoming = (ev) => {
+      const sd = String(ev?.sort_date || '').trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(sd)) return true;
+      if (sd >= todayIso) return true;
+      // Check multi-day range end date (e.g. 'Dec 10 - Dec 12, 2026' or 'Dec 10-12, 2026') so active multi-day events stay visible through their final day!
+      const dStr = String(ev?.date || '');
+      const mMap = { jan:'01', feb:'02', mar:'03', apr:'04', may:'05', jun:'06', jul:'07', aug:'08', sep:'09', oct:'10', nov:'11', dec:'12' };
+      const rng1 = dStr.match(/([A-Za-z]{3})[a-z]*\s+\d{1,2}\s*[-–]\s*([A-Za-z]{3})?[a-z]*\s*(\d{1,2})(?:,\s*(\d{4}))?/);
+      if (rng1) {
+        const endMon = mMap[(rng1[2] || rng1[1]).toLowerCase()] || sd.slice(5, 7);
+        const endYr = rng1[4] || sd.slice(0, 4);
+        const endDay = String(rng1[3]).padStart(2, '0');
+        return `${endYr}-${endMon}-${endDay}` >= todayIso;
+      }
+      return false;
+    };
+    const activeBase = events.filter(isStillActiveOrUpcoming);
+    const ids = new Set(activeBase.map(e => e.id));
+    const extras = UPCOMING_UFC_SUPERFIGHTS.filter(u => isStillActiveOrUpcoming(u) && !ids.has(u.id) && !events.some(e => (e.name || "").toLowerCase().includes("ufc bjj 14")));
     return [...events, ...extras].sort((a, b) => (a.sort_date || "2099").localeCompare(b.sort_date || "2099"));
   }, [events]);
   const filteredEvents = React.useMemo(() => mergedWithUfcCards.filter(ev => {
