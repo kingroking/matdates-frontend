@@ -765,6 +765,27 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
   useEffect(() => { refreshFamilyBios(); }, [curUser?.uid, curUser?.email]);
 
   const [medalsLoading, setMedalsLoading] = useState(false);
+  const [liveMatEntries, setLiveMatEntries] = useState([]);
+
+
+  useEffect(() => {
+    if (!nm) { setLiveMatEntries([]); return; }
+    let dead = false;
+    const stopW = new Set(["de", "da", "do", "dos", "das", "del", "jr", "sr", "ii", "iii", "iv", "filho", "neto"]);
+    const nf = foldStr(nm).replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+    const toks = nf.split(" ").filter(t => t.length >= 2 && !stopW.has(t));
+    const p2 = (toks.length ? toks[toks.length - 1].slice(0, 2) : "00").padEnd(2, "0");
+    getDoc(doc(db, "event_competitors", "livemat_" + p2)).then(sn => {
+      if (dead || !sn.exists()) { if (!dead) setLiveMatEntries([]); return; }
+      const items = (sn.data() || {}).items || [];
+      const mine = items.filter(it => {
+        const inf = (it.nf || foldStr(it.n || "")).replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+        return inf === nf || (toks.length >= 2 && inf.startsWith(toks[0] + " ") && inf.endsWith(" " + toks[toks.length - 1]));
+      });
+      setLiveMatEntries(mine);
+    }).catch(() => { if (!dead) setLiveMatEntries([]); });
+    return () => { dead = true; };
+  }, [nm]);
 
   useEffect(() => {
     if (!slug) return;
@@ -1691,6 +1712,60 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
                   </button>
                 );
               })}
+            </div>
+          )}
+
+                    {/* LIVE TOURNAMENT MAT # & NEXT FIGHT TIME BANNER — Visible to ALL visitors even without Watching! */}
+          {liveMatEntries.length > 0 && (
+            <div style={{
+              background: "linear-gradient(135deg, #2a0a10 0%, #17253b 100%)",
+              border: "1.5px solid #ef4444",
+              boxShadow: "0 0 18px rgba(239,68,68,0.28)",
+              borderRadius: "11px",
+              padding: "10px 12px",
+              marginBottom: "11px",
+              textAlign: "left"
+            }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap", marginBottom: "5px" }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", color: "#fca5a5", fontWeight: "900", fontSize: "0.73rem", letterSpacing: "0.6px", textTransform: "uppercase" }}>
+                  <span style={{ width: "8px", height: "8px", borderRadius: "50%", background: "#ef4444", display: "inline-block", boxShadow: "0 0 8px #ef4444" }} />
+                  LIVE TOURNAMENT MAT &amp; FIGHT SCHEDULE
+                </span>
+                {liveMatEntries[0].day && (
+                  <span style={{ color: "#fde047", fontSize: "0.72rem", fontWeight: "800" }}>{liveMatEntries[0].day}</span>
+                )}
+              </div>
+              {liveMatEntries.slice(0, 3).map((lm, lIdx) => (
+                <div key={lIdx} style={{
+                  paddingTop: lIdx > 0 ? "7px" : 0,
+                  marginTop: lIdx > 0 ? "7px" : 0,
+                  borderTop: lIdx > 0 ? "1px solid rgba(255,255,255,0.12)" : "none",
+                  display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap"
+                }}>
+                  <div style={{ minWidth: 0, flex: "1 1 210px" }}>
+                    <div style={{ color: "#fff", fontWeight: "900", fontSize: "0.92rem", lineHeight: 1.25 }}>
+                      <span style={{ color: "#4ade80" }}>{lm.mat}</span>
+                      {lm.fight ? <span style={{ color: "#fbbf24" }}> • {lm.fight}</span> : null}
+                      {lm.time ? <span style={{ color: "#38bdf8" }}> • Next Fight {lm.time}</span> : null}
+                    </div>
+                    <div style={{ color: "#cbd5e1", fontSize: "0.75rem", marginTop: "2px" }}>
+                      <b style={{ color: "#f8fafc" }}>{lm.ev}</b>{lm.div ? ` • ${lm.div}` : ""}
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                    {lm.bUrl && (
+                      <a href={lm.bUrl} target="_blank" rel="noopener noreferrer" style={{ background: "#0284c7", color: "#fff", textDecoration: "none", padding: "5px 9px", borderRadius: "6px", fontSize: "0.72rem", fontWeight: "800", whiteSpace: "nowrap" }}>
+                        📋 Mat Order ↗
+                      </a>
+                    )}
+                    {lm.sUrl && (
+                      <a href={lm.sUrl} target="_blank" rel="noopener noreferrer" style={{ background: "#e31837", color: "#fff", textDecoration: "none", padding: "5px 9px", borderRadius: "6px", fontSize: "0.72rem", fontWeight: "800", whiteSpace: "nowrap" }}>
+                        📺 Watch Mat ↗
+                      </a>
+                    )}
+                  </div>
+                </div>
+              ))}
             </div>
           )}
 
@@ -2664,7 +2739,7 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
                 <span style={{ color:"#fde047", fontWeight:"900", fontSize:"0.76rem", letterSpacing:"0.5px", textTransform:"uppercase" }}>
                   🏛️ Head Professor Coaching Pedigree — {coachedSquadStats.academy}
                 </span>
-                <a href={"/?gym=" + encodeURIComponent(foldStr(coachedSquadStats.academy).replace(/[^a-z0-9]/g, ""))} style={{ color:"#38bdf8", fontSize:"0.72rem", fontWeight:"800", textDecoration:"none" }}>
+                <a href={"/?gym=" + encodeURIComponent(foldStr(coachedSquadStats.academy).replace(/[^a-z0-9]/g, ""))} onClick={(e) => { e.preventDefault(); const gk = foldStr(coachedSquadStats.academy).replace(/[^a-z0-9]/g, ""); onClose?.(); window.dispatchEvent(new CustomEvent("md-open-gym", { detail: { gymKey: gk } })); }} onClick={(e) => { e.preventDefault(); const gk = foldStr(coachedSquadStats.academy).replace(/[^a-z0-9]/g, ""); onClose?.(); window.dispatchEvent(new CustomEvent("md-open-gym", { detail: { gymKey: gk } })); }} style={{ color:"#38bdf8", fontSize:"0.72rem", fontWeight:"800", textDecoration:"none" }}>
                   Open Academy Trophy Room →
                 </a>
               </div>

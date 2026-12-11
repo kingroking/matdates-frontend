@@ -464,13 +464,13 @@ function clearDirectUrlParams() {
   } catch {}
 }
 
-export function LeaderboardModal({ onClose }) {
+export function LeaderboardModal({ onClose, initialGymKey = '' }) {
   const [podiumWatchPick, setPodiumWatchPick] = useState(null);
   const { getWatch: getPodiumWatch, removeWatch: removePodiumWatch } = useWatchedAthletes();
   const initParams = React.useMemo(() => {
     try {
       const sp = new URLSearchParams(window.location.search);
-      const g = sp.get('gym');
+      const g = initialGymKey || sp.get('gym');
       const a = sp.get('athlete');
       return {
         gymKey: g ? normGymKey(g) : null,
@@ -525,7 +525,10 @@ export function LeaderboardModal({ onClose }) {
     }
   };
 
-  useEffect(() => {
+  const fullLbLoadedRef = React.useRef(false);
+  const loadFullSubcircuitRows = React.useCallback(() => {
+    if (fullLbLoadedRef.current) return;
+    fullLbLoadedRef.current = true;
     getDocs(query(collection(db, 'event_competitors'), where('event_id', '==', '__global_leaderboard__')))
       .then(snap => {
         const flat = [];
@@ -534,14 +537,64 @@ export function LeaderboardModal({ onClose }) {
           if (Array.isArray(data.items)) data.items.forEach(it => flat.push(it));
           else if (data.Academy) flat.push(data);
         });
-        setRows(flat);
+        if (flat.length > 0) setRows(flat);
         setRowsLoaded(true);
       })
       .catch(() => setRowsLoaded(true));
+  }, []);
+
+  useEffect(() => {
+    if (initialGymKey) {
+      const gk = normGymKey(initialGymKey);
+      setSelectedGymKey(gk);
+      loadGymBucket(gk);
+    }
+  }, [initialGymKey]);
+
+  useEffect(() => {
+    // Fast-path (~120 KB vs 4.26 MB): load pre-aggregated __gym_dir_v1__ in <120ms!
+    getDocs(query(collection(db, 'event_competitors'), where('event_id', '==', '__gym_dir_v1__')))
+      .then(snap => {
+        if (!snap.empty) {
+          const compactRows = [];
+          snap.docs.forEach(d => {
+            ((d.data() || {}).items || []).forEach(it => {
+              compactRows.push({
+                _compact: true,
+                key: it.k,
+                uKey: it.uk,
+                Academy: it.a,
+                Gold: Number(it.g || 0),
+                Silver: Number(it.s || 0),
+                Bronze: Number(it.b || 0),
+                Subs: Number(it.su || 0),
+                Points: Number(it.pt || 0),
+                YouthMedals: Number(it.ym || 0),
+                AdultMedals: Number(it.am || 0),
+                FedsList: Array.isArray(it.f) ? it.f : ['SMOOTHCOMP'],
+                allTimeArr: Array.isArray(it.at) ? it.at : null
+              });
+            });
+          });
+          if (!fullLbLoadedRef.current) {
+            setRows(compactRows);
+            setRowsLoaded(true);
+          }
+        } else {
+          loadFullSubcircuitRows();
+        }
+      })
+      .catch(() => loadFullSubcircuitRows());
     if (initParams.gymKey) {
       loadGymBucket(initParams.gymKey);
     }
   }, []);
+
+  useEffect(() => {
+    if (fed !== 'ALL' || age !== 'ALL') {
+      loadFullSubcircuitRows();
+    }
+  }, [fed, age, loadFullSubcircuitRows]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -630,6 +683,22 @@ export function LeaderboardModal({ onClose }) {
     const map = {};
     const scClubs26 = [];
     rows.forEach(r => {
+      if (r._compact) {
+        const k = r.key || normGymKey(r.Academy);
+        if (!k) return;
+        const fSet = new Set(r.FedsList || []);
+        if (fed !== 'ALL' && !fSet.has(fed)) return;
+        if (age === 'YOUTH' && !r.YouthMedals) return;
+        if (age === 'ADULT' && !r.AdultMedals) return;
+        const at = r.allTimeArr ? { g: r.allTimeArr[0], s: r.allTimeArr[1], b: r.allTimeArr[2], total: r.allTimeArr[0] + r.allTimeArr[1] + r.allTimeArr[2] } : null;
+        map[k] = {
+          key: k, uKey: r.uKey || universalGymKey(r.Academy), Academy: r.Academy,
+          Gold: r.Gold, Silver: r.Silver, Bronze: r.Bronze, Subs: r.Subs,
+          Points: r.Points, YouthMedals: r.YouthMedals, AdultMedals: r.AdultMedals,
+          Feds: fSet, scG: 0, scS: 0, scB: 0, allTimeClub: at
+        };
+        return;
+      }
       const b = (r.Board || '').toLowerCase();
       if (b === 'ibjjf_hist_youth' || b === 'ibjjf_hist_adult') {
         const hk = normGymKey(r.Academy);
@@ -706,9 +775,25 @@ export function LeaderboardModal({ onClose }) {
       .map((item, idx) => ({ ...item, trueRank: idx + 1 }));
 
     const byKey = {};
-    rankedAll.forEach(x => { x._low = x.Academy.toLowerCase(); byKey[x.key] = x; });
+    rankedAll.forEach(x => {
+      x._low = x.Academy.toLowerCase();
+      byKey[x.key] = x;
+      const uk = x.uKey || universalGymKey(x.Academy);
+      if (uk && (!byKey[uk] || (x.Gold * 9 + x.Silver * 3 + x.Bronze) > (byKey[uk].Gold * 9 + byKey[uk].Silver * 3 + byKey[uk].Bronze))) {
+        byKey[uk] = x;
+      }
+    });
     return { rankedAll, byKey };
   }, [rows, fed, age, sortBy, standEra]);
+
+  useEffect(() => {
+    if (!selectedGymKey) return;
+    const hit = rankedBase.byKey[selectedGymKey] || rankedBase.byKey[universalGymKey(selectedGymKey)];
+    if (hit && hit.key && hit.key !== selectedGymKey) {
+      setSelectedGymKey(hit.key);
+      loadGymBucket(hit.key);
+    }
+  }, [selectedGymKey, rankedBase]);
 
   const aggregated = React.useMemo(() => {
     const { rankedAll, byKey } = rankedBase;

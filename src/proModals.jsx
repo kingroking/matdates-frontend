@@ -648,10 +648,35 @@ export function UniversalAthleteLookupModal({ events, onClose, onOpenBracket }) 
 
     if (!_CACHED_GYMS) {
       const t = setTimeout(() => {
-        getCachedQueryOnce("global_lb_deduped", () =>
-          getDocs(query(collection(db, "event_competitors"), where("event_id", "==", "__global_leaderboard__"))).then(sn => {
+        getCachedQueryOnce("gym_dir_v1_fast", () =>
+          getDocs(query(collection(db, "event_competitors"), where("event_id", "==", "__gym_dir_v1__"))).then(sn => {
+            if (!sn.empty) {
+              const byK = new Map();
+              sn.forEach(d => {
+                ((d.data() || {}).items || []).forEach(it => {
+                  const gk = it.uk || universalGymKey(it.a || "");
+                  if (!gk) return;
+                  const cl = cleanAcademyName(it.a || "");
+                  const prev = byK.get(gk);
+                  const at = Array.isArray(it.at) ? it.at : [0, 0, 0];
+                  if (!prev) {
+                    byK.set(gk, {
+                      key: it.k || gk, uKey: gk, Academy: cl, _low: foldStr(cl + " " + (it.a || "")),
+                      Gold: Number(it.g || 0), Silver: Number(it.s || 0), Bronze: Number(it.b || 0),
+                      hGold: Number(at[0] || 0), hSilver: Number(at[1] || 0), hBronze: Number(at[2] || 0)
+                    });
+                  } else {
+                    prev._low += " " + foldStr(it.a || "");
+                    prev.Gold += Number(it.g || 0); prev.Silver += Number(it.s || 0); prev.Bronze += Number(it.b || 0);
+                    prev.hGold += Number(at[0] || 0); prev.hSilver += Number(at[1] || 0); prev.hBronze += Number(at[2] || 0);
+                  }
+                });
+              });
+              return Array.from(byK.values()).sort((a, b) => (b.Gold * 9 + b.Silver * 3 + b.Bronze) - (a.Gold * 9 + a.Silver * 3 + a.Bronze));
+            }
+            return getDocs(query(collection(db, "event_competitors"), where("event_id", "==", "__global_leaderboard__"))).then(sn2 => {
             const byK = new Map();
-            sn.forEach(d => {
+            sn2.forEach(d => {
               const dt = d.data() || {};
               const arr = Array.isArray(dt.items) ? dt.items : (dt.Academy ? [dt] : []);
               arr.forEach(r => {
@@ -680,6 +705,7 @@ export function UniversalAthleteLookupModal({ events, onClose, onOpenBracket }) 
               });
             });
             return Array.from(byK.values()).sort((a, b) => (b.Gold * 9 + b.Silver * 3 + b.Bronze) - (a.Gold * 9 + a.Silver * 3 + a.Bronze));
+            });
           })
         ).then(list => { _CACHED_GYMS = list; setDedupedGyms(list); }).catch(() => {});
       }, 320);
@@ -1106,7 +1132,7 @@ export function UniversalAthleteLookupModal({ events, onClose, onOpenBracket }) 
               <div style={{ display:"grid", gap:"6px" }}>
                 <div style={{ color:"#fbbf24", fontWeight:"800", fontSize:"0.77rem" }}>🏛️ MATCHING ACADEMIES ({matchingGyms.length})</div>
                 {matchingGyms.slice(0, 4).map(g => (
-                  <div key={g.key} onClick={() => { window.location.href = "/?gym=" + encodeURIComponent(g.key); }} style={{ background:"#172032", border:"1px solid #f59e0b", borderRadius:"8px", padding:"8px 11px", display:"flex", justifyContent:"space-between", alignItems:"center", gap:"8px", flexWrap:"wrap" , cursor:"pointer" }}>
+                  <div key={g.key} onClick={() => { onClose?.(); window.dispatchEvent(new CustomEvent("md-open-gym", { detail: { gymKey: g.key } })); }} style={{ background:"#172032", border:"1px solid #f59e0b", borderRadius:"8px", padding:"8px 11px", display:"flex", justifyContent:"space-between", alignItems:"center", gap:"8px", flexWrap:"wrap" , cursor:"pointer" }}>
                       <div style={{ fontSize:"0.81rem" }}>
                         <b style={{ color:"#fff", textDecoration:"underline", textDecorationColor:"rgba(245,158,11,0.65)" }}>{g.Academy}</b>
                       <span style={{ color:"#cbd5e1", marginLeft:"7px", fontSize:"0.76rem" }}>{(g.Gold + g.Silver + g.Bronze) > 0 ? <>🥇{g.Gold} 🥈{g.Silver} 🥉{g.Bronze}</> : <>🥇{g.hGold || 0} 🥈{g.hSilver || 0} 🥉{g.hBronze || 0} (All-Time)</>}</span>
@@ -1123,7 +1149,7 @@ export function UniversalAthleteLookupModal({ events, onClose, onOpenBracket }) 
                 <div style={{ minWidth:0, flex:"1 1 200px" }}>
                   <div>
                     <b style={{ textDecoration:"underline", textDecorationColor:"rgba(251,191,36,0.5)" }}>{p.name}{p.nickname ? ` "${p.nickname}"` : ""}</b>
-                    {p.academy && <span onClick={(e) => { e.stopPropagation(); const gk = universalGymKey(p.academy); if (gk) window.location.href = "/?gym=" + encodeURIComponent(gk); }} title={"Open " + p.academy + " Trophy Room"} style={{ color:"#ff9f43", fontSize:"0.78rem", cursor:"pointer", textDecoration:"underline", textDecorationColor:"rgba(255,159,67,0.45)" }}> • {p.academy}</span>}
+                    {p.academy && <span onClick={(e) => { e.stopPropagation(); const gk = universalGymKey(p.academy); if (gk) { onClose?.(); window.dispatchEvent(new CustomEvent("md-open-gym", { detail: { gymKey: gk } })); } }} title={"Open " + p.academy + " Trophy Room"} style={{ color:"#ff9f43", fontSize:"0.78rem", cursor:"pointer", textDecoration:"underline", textDecorationColor:"rgba(255,159,67,0.45)" }}> • {p.academy}</span>}
                   </div>
                   <div style={{ fontSize:"0.76rem", color:"#cbd5e1" }}>
                     {(p.g + p.s + p.b) > 0 ? <>🥇{p.g} 🥈{p.s} 🥉{p.b} (2026){p.histCount ? ` • +${p.histCount} Prior-Yr` : ""}{p.proTitles ? " • " + p.proTitles[0] : ""}</> : isQuerySyncing ? <span style={{ color:"#93c5fd" }}>⏳ Syncing verified medals…{p.proTitles ? " • " + p.proTitles[0] : ""}</span> : ((p.hg || 0) + (p.hs || 0) + (p.hb || 0)) > 0 ? <>🥇{p.hg || 0} 🥈{p.hs || 0} 🥉{p.hb || 0} (All-Time){p.proTitles ? " • " + p.proTitles[0] : ""}</> : <>🥇{p.g} 🥈{p.s} 🥉{p.b} (2026){p.histCount ? ` • +${p.histCount} Prior-Yr` : ""}{p.proTitles ? " • " + p.proTitles[0] : ""}</>}
@@ -1142,7 +1168,7 @@ export function UniversalAthleteLookupModal({ events, onClose, onOpenBracket }) 
               return (
                 <div key={"r"+i} style={{ background:"#182030", border:"1px solid #22c55e", borderRadius:"8px", padding:"9px 11px", display:"flex", justifyContent:"space-between", alignItems:"center", gap:"8px", flexWrap:"wrap" }}>
                   <div style={{ minWidth:0, flex:"1 1 200px" }}>
-                    <div><b onClick={() => setTrophyPick({ name: r.n, academy: r.a, g: 0, s: 0, b: 0, events: [] })} style={{ cursor:"pointer", textDecoration:"underline", textDecorationColor:"rgba(56,189,248,0.5)" }}>{r.n}</b> <span onClick={(e) => { e.stopPropagation(); const gk = universalGymKey(r.a); if (gk) window.location.href = "/?gym=" + encodeURIComponent(gk); }} title={"Open " + r.a + " Trophy Room"} style={{ color:"#ff9f43", fontSize:"0.78rem", cursor:"pointer", textDecoration:"underline", textDecorationColor:"rgba(255,159,67,0.45)" }}>• {r.a}</span></div>
+                    <div><b onClick={() => setTrophyPick({ name: r.n, academy: r.a, g: 0, s: 0, b: 0, events: [] })} style={{ cursor:"pointer", textDecoration:"underline", textDecorationColor:"rgba(56,189,248,0.5)" }}>{r.n}</b> <span onClick={(e) => { e.stopPropagation(); const gk = universalGymKey(r.a); if (gk) { onClose?.(); window.dispatchEvent(new CustomEvent("md-open-gym", { detail: { gymKey: gk } })); } }} title={"Open " + r.a + " Trophy Room"} style={{ color:"#ff9f43", fontSize:"0.78rem", cursor:"pointer", textDecoration:"underline", textDecorationColor:"rgba(255,159,67,0.45)" }}>• {r.a}</span></div>
                     <div style={{ fontSize:"0.76rem", color:"#cbd5e1" }}>{ev.name} {ev.date ? <span style={{ color:"#fbbf24", fontWeight:"bold" }}>• 📅 {ev.date}</span> : null} • {r.d}</div>
                   </div>
                   <div style={{ display:"flex", gap:"6px" }}>

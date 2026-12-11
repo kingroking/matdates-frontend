@@ -496,6 +496,8 @@ export function AcademyProSuite({ gymName: propGymName, gymKey: propGymKey, meda
         id: docId,
         uid: uid,
         email: (user?.email || "").toLowerCase(),
+        fcmToken: (typeof localStorage !== "undefined" && localStorage.getItem("md_fcm_token")) || "",
+        fcmToken: (typeof localStorage !== "undefined" && localStorage.getItem("md_fcm_token")) || "",
         athleteName: nm,
         academy: activeName,
         eventId: "",

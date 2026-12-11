@@ -363,7 +363,7 @@ function CompetitorTable({ calcResult, event, onClose }) {
             sortedDivisions.map(division => (
               <div key={division} style={{ marginBottom: '20px', backgroundColor: '#222', borderRadius: '8px', overflow: 'hidden' }}>
                 <div style={{ backgroundColor: '#333', padding: '10px 15px', fontWeight: 'bold', color: '#ff9f43', borderBottom: '2px solid #444' }}>
-                  <span style={{ display:'flex', justifyContent:'space-between', alignItems:'center', width:'100%', gap:'8px', flexWrap:'wrap' }}><button type="button" onClick={() => setSelectedFocusDiv(prev => prev === division ? '' : division)} title="Tap to focus or show all divisions" style={{ background:'none', border:'none', padding:0, color:'#ff9f43', fontWeight:'bold', fontSize:'inherit', textAlign:'left', cursor:'pointer', textDecoration:'underline', textDecorationColor:'rgba(255,159,67,0.45)' }}>{division} ({groupedCompetitors[division].length} {groupedCompetitors[division].length === 1 ? 'Competitor' : 'Competitors'}){selectedFocusDiv === division ? ' • ✕ Show All' : ''}</button><button onClick={() => setStoryPayload({ event, division, comps: groupedCompetitors[division] })} style={{ backgroundColor:'#111', color:'#fff', border:'1px solid #666', borderRadius:'4px', padding:'4px 10px', fontSize:'0.78rem', cursor:'pointer' }}>Share IG Story</button></span>
+                  <span style={{ display:'flex', justifyContent:'space-between', alignItems:'center', width:'100%', gap:'8px', flexWrap:'wrap' }}><button type="button" onClick={() => { if (selectedFocusDiv === division || (searchTerm.trim() && sortedDivisions.length === 1)) { setSelectedFocusDiv(''); setSearchTerm(''); } else { setSelectedFocusDiv(division); } }} title="Tap to focus or show all divisions" style={{ background:'none', border:'none', padding:0, color:'#ff9f43', fontWeight:'bold', fontSize:'inherit', textAlign:'left', cursor:'pointer', textDecoration:'underline', textDecorationColor:'rgba(255,159,67,0.45)' }}>{division} ({groupedCompetitors[division].length} {groupedCompetitors[division].length === 1 ? 'Competitor' : 'Competitors'}){(selectedFocusDiv === division || (Boolean(searchTerm.trim()) && sortedDivisions.length === 1 && cleanAllCompetitors.length > groupedCompetitors[division].length)) ? ' • ✕ Show All' : ''}</button><button onClick={() => setStoryPayload({ event, division, comps: groupedCompetitors[division] })} style={{ backgroundColor:'#111', color:'#fff', border:'1px solid #666', borderRadius:'4px', padding:'4px 10px', fontSize:'0.78rem', cursor:'pointer' }}>Share IG Story</button></span>
                 </div>
                 <table style={{ width: '100%', textAlign: 'left', borderCollapse: 'collapse' }}>
                   <tbody>
@@ -479,6 +479,7 @@ function App() {
       setTimeout(() => setSharedAppToast(false), 2500);
     } catch {}
   };
+  const [targetGymKey, setTargetGymKey] = useState(() => { try { return new URLSearchParams(window.location.search).get('gym') || ''; } catch { return ''; } });
   const [showLeaderboard, setShowLeaderboard] = useState(() => {
     try {
       const sp = new URLSearchParams(window.location.search);
@@ -486,6 +487,23 @@ function App() {
     } catch { return false; }
   });
   const [showAthleteSearch, setShowAthleteSearch] = useState(false);
+  useEffect(() => {
+    const onOpenGymEvt = (e) => {
+      const gk = (e?.detail?.gymKey || '').trim();
+      if (!gk) return;
+      try {
+        const u = new URL(window.location.href);
+        u.searchParams.set('gym', gk);
+        u.searchParams.delete('athlete');
+        window.history.replaceState({}, '', u.pathname + u.search + u.hash);
+      } catch {}
+      setShowAthleteSearch(false);
+      setTargetGymKey(gk);
+      setShowLeaderboard(true);
+    };
+    window.addEventListener('md-open-gym', onOpenGymEvt);
+    return () => window.removeEventListener('md-open-gym', onOpenGymEvt);
+  }, []);
   const [showSponsorKit, setShowSponsorKit] = useState(() => {
     try { return new URLSearchParams(window.location.search).get('sponsor') === '1'; } catch { return false; }
   });
@@ -967,13 +985,14 @@ function App() {
         setShowWarRoom(false);
       }} onOpenEvent={(ev) => { setShowWarRoom(false); setSelectedCompetitorEvent(ev); }} />}
       {showWatchedModal && <WatchedAthletesModal watches={myWatches} onRemove={removeMyWatch} onClose={() => setShowWatchedModal(false)} onOpenAthlete={(w) => { const ev = events.find(x => x.id === w.eventId); setShowWatchedModal(false); if (ev) { setCalcResult(w.athleteName); setSelectedCompetitorEvent(ev); } else if (w.eventLink) { window.open(w.eventLink, '_blank'); } }} />}
-      {showLeaderboard && <LeaderboardModal onClose={() => {
+      {showLeaderboard && <LeaderboardModal initialGymKey={targetGymKey} onClose={() => {
         try {
           const url = new URL(window.location.href);
           url.searchParams.delete('gym');
           url.searchParams.delete('athlete');
           window.history.replaceState({}, '', url.pathname + (url.search ? url.search : '') + url.hash);
         } catch {}
+        setTargetGymKey('');
         setShowLeaderboard(false);
       }} />}
       {showAthleteSearch && <AthleteSearchModal events={events} onClose={() => setShowAthleteSearch(false)} onOpenBracket={(ev, nm) => { setShowAthleteSearch(false); setCalcResult(nm); setSelectedCompetitorEvent(ev); }} />}
@@ -1104,6 +1123,7 @@ function App() {
       <div style={{ maxWidth: '1200px', margin: '0 auto', minHeight: 'calc(100vh - 120px)' }}>
         <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
             <button onClick={handleShareMatDatesApp} title="Share MatDates via Text, Contacts, AirDrop or Email" style={{ backgroundColor: sharedAppToast ? '#132a1c' : 'transparent', color: sharedAppToast ? '#4ade80' : '#cbd5e1', padding: '3px 10px', border: sharedAppToast ? '1px solid #22c55e' : '1px solid #334155', borderRadius: '12px', fontSize: '0.73rem', fontWeight: '700', cursor: 'pointer' }}>{sharedAppToast ? '✓ Link Copied!' : '📤 Share'}</button>
+            <button onClick={() => setShowSubmitModal(true)} title="Submit an upcoming tournament, superfight or seminar" style={{ backgroundColor: 'transparent', color: '#94a3b8', border: '1px solid #263042', borderRadius: '6px', padding: '4px 9px', fontSize: '0.74rem', fontWeight: '700', cursor: 'pointer' }}>+ Submit Event</button>
             <button onClick={() => setShowSiteTour(true)} title="Take quick spotlight tour" style={{ backgroundColor: 'transparent', color: '#64748b', padding: '3px 9px', border: '1px solid #1e293b', borderRadius: '12px', fontSize: '0.73rem', cursor: 'pointer' }}>❓ Site Guide</button>
           </div>
         <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px', flexWrap: 'wrap', gap: '12px' }}>
@@ -1117,10 +1137,9 @@ function App() {
     </div>
   </div>
   <div style={{ display:'flex', gap:'8px', flexWrap:'wrap', alignItems:'center' }}>
-    <button data-tour="nav-standings" onClick={() => { trackEvent('standingsOpens'); setShowLeaderboard(true); }} style={{ backgroundColor:'#141820', color:'#f8fafc', padding:'9px 14px', border:'1px solid #475569', borderRadius:'7px', fontWeight:'bold', cursor:'pointer', fontSize:'0.88rem' }}>🏆 Standings</button>
+    <button data-tour="nav-standings" onClick={() => { trackEvent('standingsOpens'); setTargetGymKey(''); setShowLeaderboard(true); }} style={{ backgroundColor:'#141820', color:'#f8fafc', padding:'9px 14px', border:'1px solid #475569', borderRadius:'7px', fontWeight:'bold', cursor:'pointer', fontSize:'0.88rem' }}>🏆 Standings</button>
     <button data-tour="nav-lookup" onClick={() => setShowAthleteSearch(true)} style={{ backgroundColor:'#141820', color:'#38bdf8', padding:'9px 14px', border:'1px solid #0284c7', borderRadius:'7px', fontWeight:'bold', cursor:'pointer', fontSize:'0.88rem' }}>🔍 Athlete &amp; Academy Lookup</button>
     <button data-tour="nav-warroom" onClick={() => setShowWarRoom(true)} style={{ backgroundColor: myWatches.length > 0 ? '#132a1c' : '#141820', color: myWatches.length > 0 ? '#4ade80' : '#cbd5e1', padding:'9px 14px', border: myWatches.length > 0 ? '1px solid #2ecc71' : '1px solid #334155', borderRadius:'7px', fontWeight:'bold', cursor:'pointer', fontSize:'0.88rem' }}>🔥 War Room{myWatches.length > 0 ? ` (${myWatches.length})` : ''}</button>
-    <button onClick={() => setShowSubmitModal(true)} style={{ backgroundColor:'#ff9f43', color:'#000', padding:'9px 14px', border:'none', borderRadius:'7px', fontWeight:'800', cursor:'pointer', fontSize:'0.88rem' }}>+ Submit</button>
     <button onClick={() => user ? signOut(auth) : setShowAuthModal(true)} style={{ backgroundColor:'transparent', color:'#94a3b8', padding:'8px 10px', border:'1px solid #262f3d', borderRadius:'7px', cursor:'pointer', fontSize:'0.8rem' }}>{user ? 'Sign Out' : 'Sign In'}</button>
   </div>
 </header>

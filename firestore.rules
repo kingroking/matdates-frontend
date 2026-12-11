@@ -7,7 +7,7 @@ service cloud.firestore {
     }
 
     function isShardOrSystemDoc(docId) {
-      return docId.matches('^(ap3_|sr3_|a2_|m2_|alltime_a2_|f2_|r2_|rg_|c2_|lb_|idx_chunk_|sc_res_|agf_26_|med_|ath_).*');
+      return docId.matches('^(ap3_|sr3_|gym_dir_|livemat_|a2_|m2_|alltime_a2_|f2_|r2_|rg_|c2_|lb_|idx_chunk_|sc_res_|agf_26_|med_|ath_).*');
     }
 
     // Scraper checkpoints are strictly read-only to browsers (written by Python Admin SDK only)
