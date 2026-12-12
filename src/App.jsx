@@ -1,11 +1,13 @@
 import { buildVenueHotelUrl, canonicalizeDivisionLabel } from "./proHubData";
-import { AthleteTrophyRoomModal } from "./proTrophyModal";
+const AthleteTrophyRoomModal = React.lazy(() => import("./proTrophyModal").then(m => ({ default: m.AthleteTrophyRoomModal })));
 import { athBucketsForQuery, athBucket, getCachedShardItems, strictVerifiedAthleteRowMatch, universalGymKey, inferTargetGender } from "./proHubData";
 import { GuidedTourModal, MultiCategoryDropdown, AcademyProSuite, PromoterHomeDashboard } from "./proWorkspaces";
-import { EventPortalModal } from "./EventPortalModal";
+const EventPortalModal = React.lazy(() => import("./EventPortalModal").then(m => ({ default: m.EventPortalModal })));
 import { UPCOMING_UFC_SUPERFIGHTS, getEventGiTags, getDeadlineBadge, cleanAcademyName } from "./proHubData";
 import { EventPhotogModal, fetchPhotogCounts, getTotalPhotogCount } from "./photogModal";
-import { TaleOfTheTapeModal, WeekendWarRoomModal, SubmitEventModal } from "./proModals";
+const TaleOfTheTapeModal = React.lazy(() => import("./proModals").then(m => ({ default: m.TaleOfTheTapeModal })));
+const WeekendWarRoomModal = React.lazy(() => import("./proModals").then(m => ({ default: m.WeekendWarRoomModal })));
+const SubmitEventModal = React.lazy(() => import("./proModals").then(m => ({ default: m.SubmitEventModal })));
 import { formatEventLoc, resolveEventUrl } from './locationFmt';
 import React, { useState, useEffect } from 'react';
 import { collection, getDocs, addDoc, query, where, doc, setDoc, deleteDoc } from 'firebase/firestore';
@@ -21,7 +23,10 @@ import { format, parse, startOfWeek, getDay } from 'date-fns';
 import { enUS } from 'date-fns/locale';
 import 'react-big-calendar/lib/css/react-big-calendar.css';
 import { calculateWeightClass } from './rulesets';
-import { StoryShareModal, EventSquadChips, LeaderboardModal, AthleteSearchModal } from './phase4Tools';
+import { EventSquadChips } from './phase4Tools';
+const StoryShareModal = React.lazy(() => import('./phase4Tools').then(m => ({ default: m.StoryShareModal })));
+const LeaderboardModal = React.lazy(() => import('./phase4Tools').then(m => ({ default: m.LeaderboardModal })));
+const AthleteSearchModal = React.lazy(() => import('./phase4Tools').then(m => ({ default: m.AthleteSearchModal })));
 
 const cleanProfileUrl = (url) => {
   if (!url || url === "#") return "#";
@@ -457,7 +462,12 @@ const locales = { 'en-US': enUS }
 const localizer = dateFnsLocalizer({ format, parse, startOfWeek, getDay, locales })
 
 function App() {
-  const [events, setEvents] = useState([]);
+  const [events, setEvents] = useState(() => {
+    try {
+      const c = JSON.parse(localStorage.getItem('md_live_events_v2') || 'null');
+      return Array.isArray(c) && c.length ? c : [];
+    } catch { return []; }
+  });
   const [pendingEvents, setPendingEvents] = useState([]);
   const [isAdmin, setIsAdmin] = useState(false);
   const [clickCount, setClickCount] = useState(0);
@@ -514,7 +524,7 @@ function App() {
   const [photogEvent, setPhotogEvent] = useState(null);
   const [photogCounts, setPhotogCounts] = useState({});
   const refreshPhotogCounts = () => { fetchPhotogCounts().then(setPhotogCounts); };
-  useEffect(() => { refreshPhotogCounts(); }, []);
+  useEffect(() => { const pt = setTimeout(() => { refreshPhotogCounts(); }, 1400); return () => clearTimeout(pt); }, []);
   useEffect(() => { if (new URLSearchParams(window.location.search).get("trophy")) setShowLeaderboard(true); }, []);
   const handleDeepLinkAction = (detail = {}) => {
     try {
@@ -570,9 +580,9 @@ function App() {
   
   const [searchTerm, setSearchTerm] = useState('');
   const [homeSearchInput, setHomeSearchInput] = useState('');
-  const [visibleLimit, setVisibleLimit] = useState(45);
+  const [visibleLimit, setVisibleLimit] = useState(18);
   useEffect(() => {
-    const t = setTimeout(() => { setSearchTerm(homeSearchInput); setVisibleLimit(45); }, 160);
+    const t = setTimeout(() => { setSearchTerm(homeSearchInput); setVisibleLimit(18); }, 160);
     return () => clearTimeout(t);
   }, [homeSearchInput]);
   const deferredHomeSearch = React.useDeferredValue(searchTerm);
@@ -640,6 +650,8 @@ function App() {
 
   useEffect(() => {
     fetchEvents();
+    const pre = setTimeout(() => { import('./phase4Tools').catch(() => {}); import('./proTrophyModal').catch(() => {}); }, 700);
+    return () => clearTimeout(pre);
   }, []);
 
   const fetchEvents = async () => {
@@ -651,9 +663,23 @@ function App() {
       .map(doc => ({ id: doc.id, ...doc.data() }))
       .filter(ev => {
         if (!ev.sort_date) return true;
-        if (ev.sort_date.includes('2099')) return true; 
+        if (ev.sort_date.includes('2099')) return true;
         const eventDate = new Date(ev.sort_date + 'T00:00:00');
-        return eventDate >= today;
+        if (eventDate >= today) return true;
+        const dStr = String(ev.date || '');
+        const mMap = { jan:0, feb:1, mar:2, apr:3, may:4, jun:5, jul:6, aug:7, sep:8, oct:9, nov:10, dec:11 };
+        const rng = dStr.match(/([A-Za-z]{3})[a-z]*\s+\d{1,2}\s*[-–]\s*([A-Za-z]{3})?[a-z]*\s*(\d{1,2})(?:,\s*(\d{4}))?/);
+        if (rng) {
+          const endMon = mMap[(rng[2] || rng[1]).toLowerCase()];
+          const endYr = Number(rng[4] || ev.sort_date.slice(0, 4));
+          if (endMon !== undefined && !Number.isNaN(endYr)) {
+            return new Date(endYr, endMon, Number(rng[3])) >= today;
+          }
+        }
+        if (/world ibjjf|pan ibjjf|european ibjjf|jiu-jitsu con/i.test(ev.name || '')) {
+          return new Date(eventDate.getTime() + 3 * 86400000) >= today;
+        }
+        return false;
       })
       .map(ev => {
         const evName = ev.name || '';
@@ -982,6 +1008,7 @@ function App() {
   const isAdccEvent = selectedCalcEvent && (selectedCalcEvent.id.toLowerCase().includes('adcc') || selectedCalcEvent.name.toLowerCase().includes('adcc'));
 
   return (
+    <React.Suspense fallback={null}>
     <div style={{ backgroundColor: '#000', minHeight: '100vh', color: '#fff', padding: '20px', fontFamily: 'sans-serif', position: 'relative' }}>
       
       {showAuthModal && <AuthModal isOpen={showAuthModal} onClose={() => setShowAuthModal(false)} onRoleSaved={setUserRole} />}
@@ -1395,6 +1422,7 @@ function App() {
         </div>
       </footer>
     </div>
+    </React.Suspense>
   );
 }
 class MatDatesSafeBoundary extends React.Component {

@@ -6,7 +6,7 @@ const TrophyShareStudioModal = React.lazy(() => import("./trophyShareStudio"));
 import { collection, doc, getDoc, getDocs, setDoc, query, where, arrayUnion } from "firebase/firestore";
 import { db, auth } from "./firebase";
 import { addDoc } from "firebase/firestore";
-import { foldStr, athBucket, athBucketsForQuery, smartAthleteMatch, matchesYouthInitial, computeEliteSpotlight, findProAthlete, resolveBjjHeroesUrl, PRO_SUPERFIGHTS, BJJ_BELT_GROUPS, normalizeBeltValue, getBeltVisualSpec, universalGymKey, inferTargetGender, strictVerifiedAthleteRowMatch, cleanAcademyName, dedupeVerifiedMedals, getCachedShardItems, getCachedQueryOnce, athTurboHashesForAthlete, getCachedAp3Bucket } from "./proHubData";
+import { foldStr, athBucket, athBucketsForQuery, smartAthleteMatch, matchesYouthInitial, computeEliteSpotlight, findProAthlete, resolveBjjHeroesUrl, PRO_SUPERFIGHTS, BJJ_BELT_GROUPS, normalizeBeltValue, getBeltVisualSpec, universalGymKey, inferTargetGender, strictVerifiedAthleteRowMatch, cleanAcademyName, dedupeVerifiedMedals, getCachedShardItems, getCachedQueryOnce, athTurboHashesForAthlete, getCachedAp3Bucket, resolveNicknameHit } from "./proHubData";
 
 let _trLiveEvDates = null;
 function loadTrEventDates(dbRef, collectionFn, getDocsFn) {
@@ -772,18 +772,52 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
     if (!nm) { setLiveMatEntries([]); return; }
     let dead = false;
     const stopW = new Set(["de", "da", "do", "dos", "das", "del", "jr", "sr", "ii", "iii", "iv", "filho", "neto"]);
-    const nf = foldStr(nm).replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
-    const toks = nf.split(" ").filter(t => t.length >= 2 && !stopW.has(t));
-    const p2 = (toks.length ? toks[toks.length - 1].slice(0, 2) : "00").padEnd(2, "0");
-    getDoc(doc(db, "event_competitors", "livemat_" + p2)).then(sn => {
-      if (dead || !sn.exists()) { if (!dead) setLiveMatEntries([]); return; }
-      const items = (sn.data() || {}).items || [];
-      const mine = items.filter(it => {
-        const inf = (it.nf || foldStr(it.n || "")).replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
-        return inf === nf || (toks.length >= 2 && inf.startsWith(toks[0] + " ") && inf.endsWith(" " + toks[toks.length - 1]));
-      });
-      setLiveMatEntries(mine);
-    }).catch(() => { if (!dead) setLiveMatEntries([]); });
+    const nick = typeof resolveNicknameHit === "function" ? resolveNicknameHit(nm) : null;
+    const candidateNames = [nm, ...(nick ? [nick.canonical, ...(nick.legalAlts || [])] : [])];
+    const p2Set = new Set();
+    const candTokenSets = [];
+
+    candidateNames.forEach(cn => {
+      const cf = foldStr(cn).replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+      const toks = cf.split(" ").filter(t => t.length >= 2 && !stopW.has(t));
+      if (toks.length >= 2) {
+        candTokenSets.push({ full: cf, toks, sig: toks.filter(t => t.length >= 3) });
+        p2Set.add(toks[toks.length - 1].slice(0, 2).padEnd(2, "0"));
+        if (toks.length >= 3) p2Set.add(toks[toks.length - 2].slice(0, 2).padEnd(2, "0"));
+      } else if (toks.length === 1) {
+        p2Set.add(toks[0].slice(0, 2).padEnd(2, "0"));
+      }
+    });
+
+    Promise.all(Array.from(p2Set).slice(0, 4).map(p2 => getDoc(doc(db, "event_competitors", "livemat_" + p2)).catch(() => null)))
+      .then(snaps => {
+        if (dead) return;
+        const rawItems = [];
+        snaps.forEach(sn => {
+          if (sn && sn.exists()) ((sn.data() || {}).items || []).forEach(it => rawItems.push(it));
+        });
+        const seenK = new Set();
+        const mine = [];
+        rawItems.forEach(it => {
+          const inf = (it.nf || foldStr(it.n || "")).replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+          const iToks = inf.split(" ").filter(t => t.length >= 2 && !stopW.has(t));
+          if (!iToks.length) return;
+          const matched = candTokenSets.some(cs => {
+            if (inf === cs.full) return true;
+            if (iToks[0] !== cs.toks[0]) return false;
+            const iSig = iToks.filter(t => t.length >= 3);
+            return (cs.sig.length >= 2 && cs.sig.every(t => iToks.includes(t))) ||
+                   (iSig.length >= 2 && iSig.every(t => cs.toks.includes(t)));
+          });
+          if (!matched) return;
+          const dk = `${it.ev}|${it.day || ""}|${it.mat}|${it.fight || ""}|${it.time || ""}`;
+          if (seenK.has(dk)) return;
+          seenK.add(dk);
+          mine.push(it);
+        });
+        setLiveMatEntries(mine);
+      })
+      .catch(() => { if (!dead) setLiveMatEntries([]); });
     return () => { dead = true; };
   }, [nm]);
 
@@ -1749,7 +1783,7 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
                       {lm.time ? <span style={{ color: "#38bdf8" }}> • Next Fight {lm.time}</span> : null}
                     </div>
                     <div style={{ color: "#cbd5e1", fontSize: "0.75rem", marginTop: "2px" }}>
-                      <b style={{ color: "#f8fafc" }}>{lm.ev}</b>{lm.div ? ` • ${lm.div}` : ""}
+                      <b style={{ color: "#f8fafc" }}>{lm.ev}</b>{lm.div ? ` • ${lm.div}` : ""}{lm.opp ? <span style={{ color: "#fde047", fontWeight: "700" }}>{` • vs. ${lm.opp}`}</span> : null}
                     </div>
                   </div>
                   <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>

@@ -24,7 +24,11 @@ export function getVenueKey(ev) {
 export function useVenueTipCounts(refreshTick = 0) {
   const [docs, setDocs] = useState([]);
   useEffect(() => {
-    getDocs(collection(db, 'venue_comments')).then(snap => setDocs(snap.docs.map(d => d.data()))).catch(() => {});
+    const delay = refreshTick === 0 ? 1200 : 10;
+    const t = setTimeout(() => {
+      getDocs(collection(db, 'venue_comments')).then(snap => setDocs(snap.docs.map(d => d.data()))).catch(() => {});
+    }, delay);
+    return () => clearTimeout(t);
   }, [refreshTick]);
   return useCallback((ev) => {
     if (!ev || !docs.length) return 0;
