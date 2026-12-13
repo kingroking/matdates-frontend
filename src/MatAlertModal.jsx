@@ -72,6 +72,35 @@ function watchNamesMatch(aRaw, bRaw) {
   return false;
 }
 
+
+function silentSyncGrantedPushDevice(u) {
+  if (!u || !u.uid || typeof window === 'undefined' || !('Notification' in window) || !('serviceWorker' in navigator)) return;
+  if (Notification.permission !== 'granted') return;
+  try {
+    if (sessionStorage.getItem('md_pushdev_synced_v1') === u.uid) return;
+    sessionStorage.setItem('md_pushdev_synced_v1', u.uid);
+  } catch {}
+  isSupported().then(async (ok) => {
+    if (!ok) return;
+    try {
+      await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+      const reg = await navigator.serviceWorker.ready;
+      const vapid = import.meta.env.VITE_FIREBASE_VAPID_KEY || undefined;
+      const opts = vapid ? { serviceWorkerRegistration: reg, vapidKey: vapid } : { serviceWorkerRegistration: reg };
+      const tok = await getToken(getMessaging(), opts);
+      if (tok) {
+        await setDoc(doc(db, 'mat_watches', 'pushdev_' + u.uid), {
+          kind: 'user_push_device',
+          uid: u.uid,
+          email: (u.email || '').trim().toLowerCase(),
+          fcmTokens: arrayUnion(tok),
+          updatedAt: new Date().toISOString()
+        }, { merge: true });
+      }
+    } catch {}
+  }).catch(() => {});
+}
+
 export function useWatchedAthletes() {
   const [curUid, setCurUid] = useState(() => (auth.currentUser && auth.currentUser.uid) || '');
   const [uidDocs, setUidDocs] = useState([]);
@@ -105,6 +134,7 @@ export function useWatchedAthletes() {
       try { localStorage.removeItem('md_watches_v1'); } catch {}
 
       // 1) Live subscription to watches owned by this Firebase UID
+      silentSyncGrantedPushDevice(u);
       const qUid = query(collection(db, 'mat_watches'), where('uid', '==', u.uid));
       unsubUid = onSnapshot(qUid, (snap) => {
         const rows = snap.docs

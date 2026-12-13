@@ -772,54 +772,91 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
     if (!nm) { setLiveMatEntries([]); return; }
     let dead = false;
     const stopW = new Set(["de", "da", "do", "dos", "das", "del", "jr", "sr", "ii", "iii", "iv", "filho", "neto"]);
+    const dimMap = { tom:"thomas", mike:"michael", mikey:"michael", dan:"daniel", danny:"daniel", matt:"matthew", chris:"christopher", alex:"alexander", nick:"nicholas", rob:"robert", bob:"robert", will:"william", bill:"william", jim:"james", joe:"joseph", ben:"benjamin", sam:"samuel", max:"maximilian", gabi:"gabrieli", cassia:"cassiaellen", nate:"nathaniel", josh:"joshua", zach:"zachary", ed:"eduardo" };
+    const firstNamesCompatible = (a, b) => {
+      if (!a || !b) return false;
+      if (a === b) return true;
+      if (a.length === 1) return b.startsWith(a);
+      if (b.length === 1) return a.startsWith(b);
+      if (dimMap[a] === b || dimMap[b] === a) return true;
+      if (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a))) return true;
+      return false;
+    };
+
     const nick = typeof resolveNicknameHit === "function" ? resolveNicknameHit(nm) : null;
     const candidateNames = [nm, ...(nick ? [nick.canonical, ...(nick.legalAlts || [])] : [])];
     const p2Set = new Set();
-    const candTokenSets = [];
+    const candSpecs = [];
 
     candidateNames.forEach(cn => {
       const cf = foldStr(cn).replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
-      const toks = cf.split(" ").filter(t => t.length >= 2 && !stopW.has(t));
-      if (toks.length >= 2) {
-        candTokenSets.push({ full: cf, toks, sig: toks.filter(t => t.length >= 3) });
-        p2Set.add(toks[toks.length - 1].slice(0, 2).padEnd(2, "0"));
-        if (toks.length >= 3) p2Set.add(toks[toks.length - 2].slice(0, 2).padEnd(2, "0"));
-      } else if (toks.length === 1) {
-        p2Set.add(toks[0].slice(0, 2).padEnd(2, "0"));
+      const rawWords = cf.split(" ").filter(t => t && !stopW.has(t));
+      const toks = rawWords.filter(t => t.length >= 2);
+      if (rawWords.length >= 2 && toks.length >= 1) {
+        const firstW = rawWords[0];
+        const lastTok = toks[toks.length - 1];
+        candSpecs.push({ full: cf, firstW, lastTok, toks, sig: toks.filter(t => t.length >= 3), isInit: firstW.length === 1 });
+        p2Set.add(lastTok.slice(0, 2).padEnd(2, "0"));
+        if (toks.length >= 2) p2Set.add(toks[toks.length - 2].slice(0, 2).padEnd(2, "0"));
+        if (firstW.length >= 2) p2Set.add(firstW.slice(0, 2).padEnd(2, "0"));
       }
     });
 
-    Promise.all(Array.from(p2Set).slice(0, 4).map(p2 => getDoc(doc(db, "event_competitors", "livemat_" + p2)).catch(() => null)))
-      .then(snaps => {
-        if (dead) return;
-        const rawItems = [];
-        snaps.forEach(sn => {
-          if (sn && sn.exists()) ((sn.data() || {}).items || []).forEach(it => rawItems.push(it));
-        });
-        const seenK = new Set();
-        const mine = [];
-        rawItems.forEach(it => {
-          const inf = (it.nf || foldStr(it.n || "")).replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
-          const iToks = inf.split(" ").filter(t => t.length >= 2 && !stopW.has(t));
-          if (!iToks.length) return;
-          const matched = candTokenSets.some(cs => {
-            if (inf === cs.full) return true;
-            if (iToks[0] !== cs.toks[0]) return false;
-            const iSig = iToks.filter(t => t.length >= 3);
-            return (cs.sig.length >= 2 && cs.sig.every(t => iToks.includes(t))) ||
-                   (iSig.length >= 2 && iSig.every(t => cs.toks.includes(t)));
+    const targetAcadKey = typeof universalGymKey === "function" ? universalGymKey((activeAth?.academy || activeAth?.Academy || activeAth?.a || "")) : "";
+
+    const pullLiveMats = () => {
+      Promise.all(Array.from(p2Set).slice(0, 4).map(p2 => getDoc(doc(db, "event_competitors", "livemat_" + p2)).catch(() => null)))
+        .then(snaps => {
+          if (dead) return;
+          const rawItems = [];
+          snaps.forEach(sn => {
+            if (sn && sn.exists()) ((sn.data() || {}).items || []).forEach(it => rawItems.push(it));
           });
-          if (!matched) return;
-          const dk = `${it.ev}|${it.day || ""}|${it.mat}|${it.fight || ""}|${it.time || ""}`;
-          if (seenK.has(dk)) return;
-          seenK.add(dk);
-          mine.push(it);
-        });
-        setLiveMatEntries(mine);
-      })
-      .catch(() => { if (!dead) setLiveMatEntries([]); });
-    return () => { dead = true; };
-  }, [nm]);
+          const seenK = new Set();
+          const mine = [];
+          rawItems.forEach(it => {
+            const inf = (it.nf || foldStr(it.n || "")).replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim();
+            const iRaw = inf.split(" ").filter(t => t && !stopW.has(t));
+            const iToks = iRaw.filter(t => t.length >= 2);
+            if (!iToks.length || !iRaw.length) return;
+            const iLast = iToks[iToks.length - 1];
+            const iSig = iToks.filter(t => t.length >= 3);
+
+            const matched = candSpecs.some(cs => {
+              if (inf === cs.full) return true;
+              if (cs.isInit) {
+                if (!iRaw[0].startsWith(cs.firstW) || iLast !== cs.lastTok) return false;
+                if (targetAcadKey && it.a && typeof universalGymKey === "function") {
+                  const itAk = universalGymKey(it.a);
+                  if (itAk && itAk !== targetAcadKey && !itAk.includes(targetAcadKey) && !targetAcadKey.includes(itAk)) return false;
+                }
+                return true;
+              }
+              if (firstNamesCompatible(cs.firstW, iRaw[0])) {
+                if (cs.lastTok === iLast) return true;
+                if ((cs.sig.length >= 2 && cs.sig.every(t => iToks.includes(t))) ||
+                    (iSig.length >= 2 && iSig.every(t => cs.toks.includes(t)))) return true;
+              }
+              if (cs.sig.length >= 2 && cs.lastTok === iLast && cs.sig.every(t => t.length >= 4 && iToks.includes(t))) {
+                return true;
+              }
+              return false;
+            });
+            if (!matched) return;
+            const dk = `${it.ev}|${it.day || ""}|${it.mat}|${it.fight || ""}|${it.time || ""}`;
+            if (seenK.has(dk)) return;
+            seenK.add(dk);
+            mine.push(it);
+          });
+          setLiveMatEntries(mine);
+        })
+        .catch(() => { if (!dead) setLiveMatEntries([]); });
+    };
+
+    pullLiveMats();
+    const iv = setInterval(pullLiveMats, 30000);
+    return () => { dead = true; clearInterval(iv); };
+  }, [nm, (activeAth?.academy || activeAth?.Academy || activeAth?.a || "")]);
 
   useEffect(() => {
     if (!slug) return;

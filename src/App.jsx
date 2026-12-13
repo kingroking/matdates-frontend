@@ -10,7 +10,7 @@ const WeekendWarRoomModal = React.lazy(() => import("./proModals").then(m => ({ 
 const SubmitEventModal = React.lazy(() => import("./proModals").then(m => ({ default: m.SubmitEventModal })));
 import { formatEventLoc, resolveEventUrl } from './locationFmt';
 import React, { useState, useEffect } from 'react';
-import { collection, getDocs, addDoc, query, where, doc, setDoc, deleteDoc } from 'firebase/firestore';
+import { collection, getDocs, addDoc, query, where, doc, setDoc, deleteDoc, getDoc } from 'firebase/firestore';
 import { MatAlertModal, WatchedAthletesModal, useWatchedAthletes } from './MatAlertModal';
 import { VenueIntelModal, useVenueTipCounts } from './VenueIntelModal';
 import { db, auth } from './firebase';
@@ -18,10 +18,8 @@ import { onAuthStateChanged, signOut } from 'firebase/auth';
 import AuthModal from './AuthModal';
 import { SponsorBanner, SponsorMediaKitModal } from './sponsorConfig';
 import { AnalyticsAndPwaManager, trackEvent } from './analytics'; 
-import { Calendar, dateFnsLocalizer } from 'react-big-calendar';
-import { format, parse, startOfWeek, getDay } from 'date-fns';
-import { enUS } from 'date-fns/locale';
-import 'react-big-calendar/lib/css/react-big-calendar.css';
+const Calendar = React.lazy(() => import('./LazyCalendarView'));
+const localizer = null;
 import { calculateWeightClass } from './rulesets';
 import { EventSquadChips } from './phase4Tools';
 const StoryShareModal = React.lazy(() => import('./phase4Tools').then(m => ({ default: m.StoryShareModal })));
@@ -458,8 +456,7 @@ function CompetitorTable({ calcResult, event, onClose }) {
   );
 }
 
-const locales = { 'en-US': enUS }
-const localizer = dateFnsLocalizer({ format, parse, startOfWeek, getDay, locales })
+
 
 function App() {
   const [events, setEvents] = useState(() => {
@@ -655,12 +652,21 @@ function App() {
   }, []);
 
   const fetchEvents = async () => {
-    const liveSnapshot = await getDocs(collection(db, "live_events"));
+    let sourceRows = null;
+    try {
+      const fastDoc = await getDoc(doc(db, "scraper_meta", "fast_events_v1"));
+      if (fastDoc.exists() && Array.isArray(fastDoc.data()?.events) && fastDoc.data().events.length > 0) {
+        sourceRows = fastDoc.data().events;
+      }
+    } catch {}
+    if (!sourceRows) {
+      const liveSnapshot = await getDocs(collection(db, "live_events"));
+      sourceRows = liveSnapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+    }
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    
-    const rawEvents = liveSnapshot.docs
-      .map(doc => ({ id: doc.id, ...doc.data() }))
+
+    const rawEvents = sourceRows
       .filter(ev => {
         if (!ev.sort_date) return true;
         if (ev.sort_date.includes('2099')) return true;
