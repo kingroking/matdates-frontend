@@ -113,12 +113,7 @@ check("Surname safety: stripEmbeddedNickname never strips real family names ('Jo
 // ============================================================================
 for (let i = 0; i < 250; i++) {
   
-// --- Dec 2026 Cloud & Performance Architecture Guardrails ---
-check("1-Read Cold Boot (scraper_meta/fast_events_v1) wired in App.jsx with live_events fallback", () => {
-  const a = fs.readFileSync(path.join(SRC, "App.jsx"), "utf8");
-  if (!a.includes('"fast_events_v1"') || !a.includes('"live_events"')) throw new Error("Missing fast_events_v1 1-doc boot in App.jsx");
-});
-check("Bundle split guard: EventSquadChips decoupled from phase4Tools in App.jsx", () => {
+  check("Bundle split guard: EventSquadChips decoupled from phase4Tools in App.jsx", () => {
   const a = fs.readFileSync(path.join(SRC, "App.jsx"), "utf8");
   if (!a.includes("./EventSquadChips")) throw new Error("App.jsx must import EventSquadChips from ./EventSquadChips");
 });
@@ -426,6 +421,21 @@ check("Middle-name Lookup collision guard ('joao bastos' keeps 'João Lucas Bast
   !canShareLookupSlot({ name: "João Lucas Bastos", academy: "Bruno Bastos Association", _hasYouth: true }, "João Gabriel Gonçalves Bastos", "Bemjitsu academy", "Male / Adult / Purple") &&
   jbMergedList.some(p => p.name === "João Lucas Bastos" && p.g === 5 && p.s === 2) &&
   jbMergedList.some(p => p.name === "João Gabriel Gonçalves Bastos" && p.g === 0)
+);
+
+// --- Dec 2026 Cloud & Performance Architecture Guardrails ---
+check(
+  "1-Read Cold Boot (scraper_meta/fast_events_v1) wired in App.jsx with live_events fallback",
+  appSrc.includes('"fast_events_v1"') && appSrc.includes('"live_events"')
+);
+check(
+  "Bundle split guard: EventSquadChips decoupled from phase4Tools in App.jsx",
+  appSrc.includes("./EventSquadChips") && Boolean(srcMap["EventSquadChips.jsx"])
+);
+check(
+  "Silent PWA push-device sync & US/Canada (+1) SMS cost guard wired in MatAlertModal.jsx",
+  (srcMap["MatAlertModal.jsx"] || "").includes("silentSyncGrantedPushDevice") &&
+  (srcMap["MatAlertModal.jsx"] || "").includes("normalizeUsCanadaPhone")
 );
 
 console.log(`\n🎉 ALL ${passed}/${passed} MATDATES MASTER GUARDRAIL CHECKS PASSED — SAFE TO DEPLOY!\n`);
