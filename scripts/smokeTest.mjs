@@ -426,4 +426,9 @@ check(
   (srcMap["MatAlertModal.jsx"] || "").includes("normalizeUsCanadaPhone")
 );
 
+check(
+  "SEO Hubs sanitized: zero OneTrust 'Cookie Preferences' or partner hotel leaks across public/tournaments/*.html",
+  expectedHubs.every(h => !/cookie preferences|onetrust|courtyard by marriott/i.test(fs.readFileSync(path.join(FE, "public/tournaments", h), "utf8")))
+);
+
 console.log(`\n🎉 ALL ${passed}/${passed} MATDATES MASTER GUARDRAIL CHECKS PASSED — SAFE TO DEPLOY!\n`);

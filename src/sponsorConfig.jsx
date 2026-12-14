@@ -3,6 +3,88 @@ import { collection, doc, getDoc, getDocs, addDoc } from 'firebase/firestore';
 import { db } from './firebase';
 import { trackEvent } from './analytics';
 
+export function buildColdOutreachEmail({ eventsCount = 1240, verifiedImpressions = 0, watchesAndBios = 0, pushDevices = 0, mobPct = 84 } = {}) {
+  return [
+    'Subject: Title Sponsorship Inquiry: MatDates.com (Global Live BJJ Tournament & Alert Platform)',
+    '',
+    'Hi [First Name],',
+    '',
+    `Every Wednesday through Sunday, competitive Brazilian Jiu-Jitsu athletes, coaches, and tournament families use MatDates.com (${mobPct}% mobile ringside sessions) to track ${(eventsCount || 1240).toLocaleString()}+ global tournaments, live division brackets, official rankings, and verified Athlete Trophy Rooms across IBJJF, ADCC, JJWL, AJP, Grappling Industries, NAGA, and AGF.`,
+    '',
+    'We keep MatDates 100% free for the entire BJJ community worldwide and run zero programmatic ad clutter — opening just ONE exclusive Global Title Sponsorship so our partner owns the highest-intent moments in grappling:',
+    '• "MatDates Powered by [Brand]" Global Header & Weekend War Room Takeover',
+    '• 100% Share-of-Voice on Live Lock-Screen Tournament Mat # & Podium Push Alerts',
+    '• Co-Branded "Presented by [Brand]" Watermark on Shared 1080x1920 Athlete IG Story Trophy Cards',
+    '• Direct Promo / CTA Integration across Tournament Cards, Division Calculators & Trophy Rooms',
+    '',
+    `Live Snapshot: ${verifiedImpressions.toLocaleString()} verified platform interactions • ${watchesAndBios.toLocaleString()} active athlete watches & claimed Trophy Rooms${pushDevices > 0 ? ' • ' + pushDevices.toLocaleString() + ' paired live-push devices' : ''}.`,
+    'Interactive Live Brand Preview: https://matdates.com/?sponsor=1',
+    '',
+    'Do you have 15 minutes this week to explore locking in [Brand] as the official Title Partner of MatDates for the upcoming season?',
+    '',
+    'Best,',
+    'Roberta King',
+    'Founder, MatDates.com',
+    'https://matdates.com'
+  ].join('\n');
+}
+
+export function openPrintableMediaKitPdf({ eventsCount = 1240, verifiedImpressions = 0, uniqueVisits = 0, trophyViews = 0, bracketOpens = 0, watchesAndBios = 0, pushDevices = 0, mobPct = 84 } = {}) {
+  if (typeof window === 'undefined') return;
+  const w = window.open('', '_blank', 'width=920,height=1120');
+  if (!w) { alert('Please allow pop-ups to export the 1-Page PDF Media Kit.'); return; }
+  const today = new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  const o = '<', c = '>';
+  const docHtml = [
+    o + '!doctype html' + c + o + 'html' + c + o + 'head' + c + o + 'meta charset="utf-8"/' + c,
+    o + 'title' + c + 'MatDates.com — Official Title Sponsor Media Kit (' + today + ')' + o + '/title' + c,
+    o + 'style' + c,
+    '@page { size: letter portrait; margin: 0.45in; }',
+    'body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background:#0b0f17; color:#f8fafc; margin:0; padding:26px; -webkit-print-color-adjust:exact; print-color-adjust:exact; }',
+    '.sheet { max-width:780px; margin:0 auto; background:#111827; border:2px solid #f59e0b; border-radius:14px; padding:26px 28px; box-sizing:border-box; }',
+    '.kicker { color:#fbbf24; font-size:11px; font-weight:800; letter-spacing:1.6px; text-transform:uppercase; }',
+    'h1 { margin:4px 0 6px; font-size:24px; color:#fff; font-weight:900; }',
+    '.sub { color:#94a3b8; font-size:13px; margin-bottom:18px; }',
+    '.grid { display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; margin-bottom:18px; }',
+    '.card { background:#172033; border:1px solid #2d3b52; border-radius:9px; padding:11px; }',
+    '.lbl { color:#94a3b8; font-size:10px; font-weight:800; text-transform:uppercase; }',
+    '.val { font-size:20px; font-weight:900; color:#38bdf8; margin:3px 0 2px; }',
+    '.note { color:#64748b; font-size:10px; }',
+    '.box { background:#141c2c; border:1px solid #283548; border-radius:10px; padding:14px 16px; margin-bottom:14px; font-size:12.5px; line-height:1.55; color:#e2e8f0; }',
+    '.box h3 { margin:0 0 7px; font-size:14px; color:#fbbf24; }',
+    '.tier { border-left:3px solid #f59e0b; padding-left:11px; margin-bottom:9px; }',
+    '.ftr { display:flex; justify-content:space-between; align-items:center; border-top:1px solid #283548; padding-top:12px; margin-top:14px; font-size:11.5px; color:#94a3b8; }',
+    '.noprint { text-align:right; max-width:780px; margin:0 auto 10px; }',
+    '@media print { body { padding:0; background:#111827; } .noprint { display:none; } }',
+    o + '/style' + c + o + '/head' + c + o + 'body' + c,
+    o + 'div class="noprint"' + c + o + 'button onclick="window.print()" style="background:#f59e0b;color:#000;border:none;padding:9px 16px;border-radius:7px;font-weight:900;cursor:pointer"' + c + '🖨️ Save as 1-Page PDF / Print' + o + '/button' + c + o + '/div' + c,
+    o + 'div class="sheet"' + c,
+    o + 'div class="kicker"' + c + 'MATDATES.COM • OFFICIAL GLOBAL BJJ PARTNERSHIP MEDIA KIT • ' + today.toUpperCase() + o + '/div' + c,
+    o + 'h1' + c + 'Own Every Tournament Weekend in Brazilian Jiu-Jitsu' + o + '/h1' + c,
+    o + 'div class="sub"' + c + '100% Free Global BJJ Utility: Unified Schedule • Live Lock-Screen Mat & Podium Push Alerts • Official Rankings & Verified Athlete Trophy Rooms' + o + '/div' + c,
+    o + 'div class="grid"' + c,
+    o + 'div class="card"' + c + o + 'div class="lbl"' + c + 'Global Events Live' + o + '/div' + c + o + 'div class="val"' + c + (eventsCount || 1240).toLocaleString() + '+' + o + '/div' + c + o + 'div class="note"' + c + 'IBJJF • ADCC • JJWL • AGF • SC' + o + '/div' + c + o + '/div' + c,
+    o + 'div class="card"' + c + o + 'div class="lbl"' + c + 'Verified Impressions' + o + '/div' + c + o + 'div class="val" style="color:#fbbf24"' + c + verifiedImpressions.toLocaleString() + o + '/div' + c + o + 'div class="note"' + c + (uniqueVisits ? uniqueVisits.toLocaleString() + ' unique visits' : 'Audited interactions') + o + '/div' + c + o + '/div' + c,
+    o + 'div class="card"' + c + o + 'div class="lbl"' + c + 'Watches & Trophy Bios' + o + '/div' + c + o + 'div class="val" style="color:#4ade80"' + c + watchesAndBios.toLocaleString() + o + '/div' + c + o + 'div class="note"' + c + (pushDevices ? pushDevices.toLocaleString() + ' paired push devices' : 'High-intent followers') + o + '/div' + c + o + '/div' + c,
+    o + 'div class="card"' + c + o + 'div class="lbl"' + c + 'Mobile Arena Usage' + o + '/div' + c + o + 'div class="val" style="color:#f472b6"' + c + mobPct + '%' + o + '/div' + c + o + 'div class="note"' + c + (trophyViews ? trophyViews.toLocaleString() + ' Trophy Room opens' : 'Live ringside & travel') + o + '/div' + c + o + '/div' + c,
+    o + '/div' + c,
+    o + 'div class="box"' + c + o + 'h3' + c + 'Why Brands Convert Higher on MatDates Than Social Feeds' + o + '/h3' + c,
+    '• ' + o + 'b' + c + '100% Active Purchasing Graph:' + o + '/b' + c + ' Every session is an active BJJ competitor, multi-tournament travel parent, or Academy Professor buying gis/no-gi gear, electrolytes, recovery footwear/tech, streaming, and hotels.' + o + 'br/' + c,
+    '• ' + o + 'b' + c + 'Zero Programmatic Ad Clutter:' + o + '/b' + c + ' One Exclusive Title Partner owns native utility touchpoints — live Saturday morning lock-screen Mat # Push Alerts, Weight-Division Calculators, Weekend War Room, and viral Sunday-night IG Story Trophy Cards.' + o + '/div' + c,
+    o + 'div class="box"' + c + o + 'h3' + c + 'Exclusive Title Partner Deliverables (1 Slot Worldwide)' + o + '/h3' + c,
+    o + 'div class="tier"' + c + o + 'b' + c + '1. Global Masthead & Weekend War Room Lockup:' + o + '/b' + c + ' "MatDates Powered by [Your Brand]" + direct promo CTA across 1,200+ global tournament pages.' + o + '/div' + c,
+    o + 'div class="tier"' + c + o + 'b' + c + '2. Live Lock-Screen Mat & Podium Alert Attribution:' + o + '/b' + c + ' 100% share-of-voice on tournament-day push & alert dispatches ("Fueled by [Your Brand]").' + o + '/div' + c,
+    o + 'div class="tier"' + c + o + 'b' + c + '3. Organic Viral IG Story Trophy & Bracket Cards:' + o + '/b' + c + ' Co-branded "PRESENTED BY [YOUR BRAND]" footer on every athlete podium graphic shared to Instagram.' + o + '/div' + c,
+    o + 'div class="tier" style="margin-bottom:0"' + c + o + 'b' + c + '4. Audited Real-Time Attribution:' + o + '/b' + c + ' Dedicated CTA click tracking, promo code conversion hooks & interactive brand sandbox at matdates.com/?sponsor=1.' + o + '/div' + c,
+    o + '/div' + c,
+    o + 'div class="ftr"' + c + o + 'span' + c + o + 'b style="color:#fff"' + c + 'Roberta King' + o + '/b' + c + ' • Founder, MatDates.com' + o + '/span' + c + o + 'span style="color:#38bdf8;font-weight:700"' + c + 'Live Brand Sandbox: https://matdates.com/?sponsor=1' + o + '/span' + c + o + '/div' + c,
+    o + '/div' + c + o + '/body' + c + o + '/html' + c
+  ].join('\n');
+  w.document.open();
+  w.document.write(docHtml);
+  w.document.close();
+}
+
 export const sponsorConfig = {
   enabled: false,
   name: "Title Sponsor",
@@ -81,8 +163,9 @@ export function SponsorBanner({ onOpenMediaKit }) {
 export function SponsorMediaKitModal({ eventsCount = 0, onClose }) {
   const [tab, setTab] = useState('REACH');
   const [totals, setTotals] = useState({});
-  const [eco, setEco] = useState({ watches: 0, bios: 0, academies: 0 });
+  const [eco, setEco] = useState({ watches: 0, bios: 0, academies: 0, pushDevices: 0 });
   const [copied, setCopied] = useState(false);
+  const [copiedEmail, setCopiedEmail] = useState(false);
 
   // Interactive Brand Sandbox state
   const [demo, setDemo] = useState({
@@ -107,14 +190,15 @@ export function SponsorMediaKitModal({ eventsCount = 0, onClose }) {
     }).catch(() => {});
 
     getDocs(collection(db, 'mat_watches')).then(sn => {
-      let watches = 0, bios = 0, academies = 0;
+      let watches = 0, bios = 0, academies = 0, pushDevices = 0;
       sn.forEach(d => {
         const w = d.data() || {};
         if (w.kind === 'athlete_bio') bios++;
+        else if (w.kind === 'user_push_device') pushDevices += (Array.isArray(w.fcmTokens) ? w.fcmTokens.filter(Boolean).length : 0);
         else if (w.kind === 'academy_workspace') academies++;
         else if (!w.kind && (w.active !== false || w.followFuture)) watches++;
       });
-      setEco({ watches, bios, academies });
+      setEco({ watches, bios, academies, pushDevices });
     }).catch(() => {});
   }, []);
 
@@ -141,7 +225,7 @@ export function SponsorMediaKitModal({ eventsCount = 0, onClose }) {
     const summary = [
       'MATDATES.COM — OFFICIAL GLOBAL BJJ MEDIA KIT SNAPSHOT',
       '• Positioning: Unified Tournament Calendar, Live Mat-Alert Watchlist, Verified Trophy Rooms, Free Academy Coach Suite & Promoter Hub',
-      `• Live Global Events Indexed: ${(eventsCount || 350).toLocaleString()}+ across IBJJF, ADCC, Smoothcomp, JJWL, UFC BJJ & SuperFights`,
+      `• Live Global Events Indexed: ${(eventsCount || 1240).toLocaleString()}+ across IBJJF, ADCC, Smoothcomp, JJWL, UFC BJJ & SuperFights`,
       `• Cumulative Verified Platform Impressions: ${verifiedImpressions.toLocaleString()}`,
       `• Active Athlete Watch Alerts & Claimed Profiles: ${(eco.watches + eco.bios).toLocaleString()}`,
       `• Mobile Ringside Tournament Usage: ${mobPct}% mobile / PWA sessions`,
@@ -213,7 +297,7 @@ export function SponsorMediaKitModal({ eventsCount = 0, onClose }) {
             <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit, minmax(155px, 1fr))', gap:'9px' }}>
               <div style={{ background:'#161e2e', border:'1px solid #283548', borderRadius:'9px', padding:'12px' }}>
                 <div style={{ color:'#94a3b8', fontSize:'0.72rem', fontWeight:'bold' }}>GLOBAL EVENTS INDEXED</div>
-                <div style={{ color:'#38bdf8', fontSize:'1.45rem', fontWeight:'900', marginTop:'3px' }}>{(eventsCount || 350).toLocaleString()}+</div>
+                <div style={{ color:'#38bdf8', fontSize:'1.45rem', fontWeight:'900', marginTop:'3px' }}>{(eventsCount || 1240).toLocaleString()}+</div>
                 <div style={{ color:'#64748b', fontSize:'0.7rem' }}>IBJJF • ADCC • JJWL • UFC • SC</div>
               </div>
               <div style={{ background:'#161e2e', border:'1px solid #283548', borderRadius:'9px', padding:'12px' }}>
@@ -244,6 +328,12 @@ export function SponsorMediaKitModal({ eventsCount = 0, onClose }) {
               <div style={{ display:'flex', gap:'8px', flexWrap:'wrap' }}>
                 <button type="button" onClick={copyMediaKitSummary} style={{ background:'#1e293b', color:'#fff', border:'1px solid #475569', borderRadius:'7px', padding:'8px 13px', fontSize:'0.78rem', fontWeight:'bold', cursor:'pointer' }}>
                   {copied ? '✓ Copied Executive Summary!' : '📋 Copy Pitch Summary'}
+                </button>
+                <button type="button" onClick={() => openPrintableMediaKitPdf({ eventsCount: eventsCount || 1240, verifiedImpressions, watchesAndBios: eco.watches + eco.bios, pushDevices: eco.pushDevices, mobPct })} style={{ background:'#0284c7', color:'#fff', border:'none', borderRadius:'7px', padding:'8px 13px', fontSize:'0.78rem', fontWeight:'800', cursor:'pointer' }}>
+                  📄 1-Page PDF Media Kit
+                </button>
+                <button type="button" onClick={() => { navigator.clipboard.writeText(buildColdOutreachEmail({ eventsCount: eventsCount || 1240, verifiedImpressions, watchesAndBios: eco.watches + eco.bios, pushDevices: eco.pushDevices, mobPct })); setCopiedEmail(true); setTimeout(() => setCopiedEmail(false), 2500); }} style={{ background:'#1e293b', color:'#fde68a', border:'1px solid #475569', borderRadius:'7px', padding:'8px 13px', fontSize:'0.78rem', fontWeight:'bold', cursor:'pointer' }}>
+                  {copiedEmail ? '✓ Copied Cold Email!' : '✉️ Copy Outreach Email'}
                 </button>
                 <button type="button" onClick={() => setTab('SANDBOX')} style={{ background:'#f59e0b', color:'#000', border:'none', borderRadius:'7px', padding:'8px 14px', fontSize:'0.78rem', fontWeight:'800', cursor:'pointer' }}>
                   ✨ Preview Your Brand Live →

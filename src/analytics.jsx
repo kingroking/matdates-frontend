@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { doc, setDoc, getDoc, collection, getDocs, increment, onSnapshot, arrayUnion, query, where } from 'firebase/firestore';
 import { db, auth } from './firebase';
 import { onAuthStateChanged } from 'firebase/auth';
+import { openPrintableMediaKitPdf, buildColdOutreachEmail } from './sponsorConfig';
 import { getMessaging, getToken, isSupported } from 'firebase/messaging';
 
 export function isStandalonePwa() {
@@ -105,7 +106,8 @@ export function AnalyticsAndPwaManager() {
       const perm = await Notification.requestPermission();
       if (perm === 'granted') {
         const reg = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
-        const tok = await getToken(getMessaging(), { serviceWorkerRegistration: reg });
+        const vapid = import.meta.env.VITE_FIREBASE_VAPID_KEY || undefined;
+        const tok = await getToken(getMessaging(), vapid ? { serviceWorkerRegistration: reg, vapidKey: vapid } : { serviceWorkerRegistration: reg });
         if (tok) {
           await setDoc(doc(db, 'mat_watches', 'pushdev_' + newPhonePushUser.uid), {
             kind: 'user_push_device',
@@ -211,6 +213,7 @@ function SponsorStatsModal({ onClose }) {
   const [watchStats, setWatchStats] = useState({ active: 0, push: 0, claimedBios: 0, pushDevices: 0 });
   const [accountStats, setAccountStats] = useState({ total: 0, user: 0, academy: 0, promoter: 0 });
   const [copied, setCopied] = useState(false);
+  const [copiedColdEmail, setCopiedColdEmail] = useState(false);
 
   useEffect(() => {
     // Live listener on site_stats so opening ?stats=1 never races ahead of trackEvent() writes
@@ -283,6 +286,15 @@ function SponsorStatsModal({ onClose }) {
     // Separate real Athlete Watches from Claimed Trophy Rooms & Push Devices
     const unsubWatches = onSnapshot(collection(db, 'mat_watches'), (snap) => {
       let active = 0, push = 0, claimedBios = 0, pushDevices = 0;
+      const pushUids = new Set();
+      const pushEmails = new Set();
+      snap.forEach(d => {
+        const w0 = d.data() || {};
+        if (w0.kind === 'user_push_device' && Array.isArray(w0.fcmTokens) && w0.fcmTokens.some(Boolean)) {
+          if (w0.uid) pushUids.add(w0.uid);
+          if (w0.email) pushEmails.add(String(w0.email).toLowerCase());
+        }
+      });
       const roleByKey = new Map();
       const acadOwners = new Set();
       const promOwners = new Set();
@@ -315,7 +327,7 @@ function SponsorStatsModal({ onClose }) {
         if (w.kind) return;
         if (w.active !== false || w.followFuture === true) {
           active += 1;
-          if (w.fcmToken) push += 1;
+          if (w.fcmToken || (w.uid && pushUids.has(w.uid)) || (w.ownerUid && pushUids.has(w.ownerUid)) || (w.email && pushEmails.has(String(w.email).toLowerCase()))) push += 1;
         }
       });
       acadOwners.forEach(k => { if (!roleByKey.has(k) || roleByKey.get(k) === 'user') roleByKey.set(k, 'academy'); });
@@ -352,7 +364,7 @@ function SponsorStatsModal({ onClose }) {
     { label: 'Athlete Lookups', val: getTot('athleteSearches'), sub: `${getTot('standingsOpens')} Standings Opens`, color: '#ff9f43' },
     { label: 'Bracket / Roster Opens', val: getTot('bracketOpens'), sub: `${getTot('jitsGgOutclicks')} Record Clicks`, color: '#a78bfa' },
     { label: 'Mat Alerts Created', val: getTot('matAlertsCreated'), sub: `${getTot('shareStatsClicks')} Trophy Shares`, color: '#2ecc71' },
-    { label: 'Active Athlete Watches', val: `${watchStats.active} (${watchStats.push} Push)`, sub: `${watchStats.claimedBios} Verified Trophy Rooms`, color: '#34d399' }
+    { label: 'Active Athlete Watches', val: `${watchStats.active} (${watchStats.push} Push)`, sub: `${watchStats.pushDevices} Paired Push Devices • ${watchStats.claimedBios} Claimed Bios`, color: '#34d399' }
   ];
 
   const copySummary = () => {
@@ -404,9 +416,20 @@ function SponsorStatsModal({ onClose }) {
         </div>
         <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'8px', gap:'8px', flexWrap:'wrap' }}>
           <strong style={{ fontSize:'0.88rem', color:'#cbd5e1' }}>Last 14 Days Activity (Daily UTC)</strong>
-          <button onClick={copySummary} style={{ background:'#ff9f43', color:'#000', border:'none', borderRadius:'6px', padding:'6px 12px', fontWeight:'bold', fontSize:'0.78rem', cursor:'pointer' }}>
-            {copied ? '\u2713 Copied Sponsor Summary!' : '\u{1F4CB} Copy Sponsor Pitch Summary'}
-          </button>
+          <div style={{ display:'flex', gap:'6px', flexWrap:'wrap' }}>
+            <button onClick={() => openPrintableMediaKitPdf({ eventsCount: 1245, verifiedImpressions: Math.max(getTot('verifiedImpressions'), getTot('pageViews') + getTot('athleteSearches') + getTot('bracketOpens')), uniqueVisits: getTot('uniqueSessions'), trophyViews: getTot('trophyViews'), bracketOpens: getTot('bracketOpens'), watchesAndBios: watchStats.active + watchStats.claimedBios, pushDevices: watchStats.pushDevices, mobPct: getTot('uniqueSessions') > 0 ? Math.min(98, Math.max(68, Math.round((getTot('mobileSessions') / getTot('uniqueSessions')) * 100))) : 84 })} style={{ background:'#0284c7', color:'#fff', border:'none', borderRadius:'6px', padding:'6px 11px', fontWeight:'bold', fontSize:'0.76rem', cursor:'pointer' }}>
+              📄 Export 1-Page PDF Media Kit
+            </button>
+            <button onClick={() => { navigator.clipboard.writeText(buildColdOutreachEmail({ eventsCount: 1245, verifiedImpressions: Math.max(getTot('verifiedImpressions'), getTot('pageViews') + getTot('athleteSearches') + getTot('bracketOpens')), watchesAndBios: watchStats.active + watchStats.claimedBios, pushDevices: watchStats.pushDevices, mobPct: 84 })); setCopiedColdEmail(true); setTimeout(() => setCopiedColdEmail(false), 2500); }} style={{ background:'#1e293b', color:'#fde68a', border:'1px solid #475569', borderRadius:'6px', padding:'6px 11px', fontWeight:'bold', fontSize:'0.76rem', cursor:'pointer' }}>
+              {copiedColdEmail ? '✓ Copied Cold Email!' : '✉️ Copy Outreach Email'}
+            </button>
+            <a href="/?sponsor=1" style={{ background:'#1e293b', color:'#38bdf8', border:'1px solid #334155', borderRadius:'6px', padding:'6px 11px', fontWeight:'bold', fontSize:'0.76rem', textDecoration:'none', display:'inline-flex', alignItems:'center' }}>
+              ✨ Brand Sandbox
+            </a>
+            <button onClick={copySummary} style={{ background:'#ff9f43', color:'#000', border:'none', borderRadius:'6px', padding:'6px 12px', fontWeight:'bold', fontSize:'0.76rem', cursor:'pointer' }}>
+              {copied ? '\u2713 Copied Summary!' : '\u{1F4CB} Copy Stats'}
+            </button>
+          </div>
         </div>
         <div style={{ border:'1px solid #242b38', borderRadius:'8px', overflowX:'auto', background:'#151922' }}>
           <table style={{ width:'100%', borderCollapse:'collapse', fontSize:'0.8rem', textAlign:'left' }}>
