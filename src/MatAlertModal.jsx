@@ -268,6 +268,17 @@ const BOX = {
   maxHeight: '88svh', overflowY: 'auto', textAlign: 'left'
 };
 
+
+function normalizeUsCanadaPhone(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (s.startsWith('+') && !s.replace(/[^0-9+]/g, '').startsWith('+1')) return null;
+  const d = s.replace(/[^0-9]/g, '');
+  if (d.length === 10 && /^[2-9]/.test(d)) return '+1' + d;
+  if (d.length === 11 && d[0] === '1' && /^[2-9]/.test(d.slice(1))) return '+' + d;
+  return null;
+}
+
 export function MatAlertModal({ event, comp, division, existingWatch, onRemove, onClose }) {
   const { getWatch: internalGetWatch, removeWatch: internalRemoveWatch } = useWatchedAthletes();
   const resolvedWatch = existingWatch || internalGetWatch(comp && comp.Name, event && event.id ? event.id : undefined);
@@ -279,6 +290,7 @@ export function MatAlertModal({ event, comp, division, existingWatch, onRemove, 
   );
   const smsFeatureLive = import.meta.env.VITE_SMS_ENABLED === 'true';
   const [phone, setPhone] = useState(() => localStorage.getItem('md_alert_phone') || '');
+  const [showSmsFallback, setShowSmsFallback] = useState(() => Boolean(iosSafari || localStorage.getItem('md_alert_phone')));
   const [wantPush, setWantPush] = useState(() => !iosSafari);
   const [followFuture, setFollowFuture] = useState(true);
   const [fcmToken, setFcmToken] = useState('');
@@ -352,7 +364,13 @@ export function MatAlertModal({ event, comp, division, existingWatch, onRemove, 
       if (wantPush && !iosSafari && !finalToken) {
         finalToken = await requestPushNow();
       }
-      const cleanPhone = smsFeatureLive ? phone.replace(/[^0-9+]/g, '').trim() : '';
+      const parsedPhone = (smsFeatureLive && showSmsFallback && phone.trim()) ? normalizeUsCanadaPhone(phone) : '';
+      if (smsFeatureLive && showSmsFallback && phone.trim() && parsedPhone === null) {
+        alert('SMS backup currently supports US & Canada (+1) 10-digit mobile numbers only. For international numbers, enable Free Push Alerts or Email!');
+        setSaving(false);
+        return;
+      }
+      const cleanPhone = parsedPhone || '';
       if (!email.trim() && !finalToken && !cleanPhone) {
         alert('Please enter an email address (or allow Push Notifications when prompted) so we have a way to reach you.');
         setSaving(false);
@@ -537,6 +555,45 @@ export function MatAlertModal({ event, comp, division, existingWatch, onRemove, 
                 style={{ width:'100%', boxSizing:'border-box', padding:'10px 12px', borderRadius:'6px', background:'#1a202c', color:'#fff', border:'1px solid #334155', fontSize:'0.95rem' }}
               />
             </div>
+          {smsFeatureLive && !showSmsFallback && (
+            <div style={{ marginBottom: '10px', textAlign: 'right' }}>
+              <button
+                type="button"
+                onClick={() => setShowSmsFallback(true)}
+                style={{ background: 'none', border: 'none', color: '#64748b', fontSize: '0.73rem', textDecoration: 'underline', cursor: 'pointer', padding: 0 }}
+              >
+                Can't use Free Push? Add US/Canada SMS backup
+              </button>
+            </div>
+          )}
+          {smsFeatureLive && showSmsFallback && (
+            <div style={{ marginBottom: '12px', padding: '10px', borderRadius: '8px', backgroundColor: '#0d121c', border: '1px solid #1e293b' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                <label style={{ color: '#94a3b8', fontSize: '0.78rem', fontWeight: 'bold' }}>
+                  📱 Fallback SMS Backup (US & Canada +1 Only)
+                </label>
+                {!iosSafari && (
+                  <button
+                    type="button"
+                    onClick={() => { setPhone(''); setShowSmsFallback(false); }}
+                    style={{ background: 'none', border: 'none', color: '#64748b', fontSize: '0.7rem', cursor: 'pointer' }}
+                  >
+                    Hide
+                  </button>
+                )}
+              </div>
+              <input
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="(210) 555-0199"
+                style={{ width: '100%', boxSizing: 'border-box', padding: '9px', borderRadius: '7px', border: '1px solid #334155', backgroundColor: '#0b0e14', color: '#fff', fontSize: '0.88rem' }}
+              />
+              <div style={{ color: '#64748b', fontSize: '0.68rem', marginTop: '4px' }}>
+                Free Push is fastest & unlimited. SMS is capped at 6 urgent tournament-day texts/day. Reply STOP anytime.
+              </div>
+            </div>
+          )}
 
             <button
               type="submit"
