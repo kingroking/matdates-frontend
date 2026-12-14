@@ -21,7 +21,7 @@ import { AnalyticsAndPwaManager, trackEvent } from './analytics';
 const Calendar = React.lazy(() => import('./LazyCalendarView'));
 const localizer = null;
 import { calculateWeightClass } from './rulesets';
-import { EventSquadChips } from './phase4Tools';
+import { EventSquadChips } from './EventSquadChips';
 const StoryShareModal = React.lazy(() => import('./phase4Tools').then(m => ({ default: m.StoryShareModal })));
 const LeaderboardModal = React.lazy(() => import('./phase4Tools').then(m => ({ default: m.LeaderboardModal })));
 const AthleteSearchModal = React.lazy(() => import('./phase4Tools').then(m => ({ default: m.AthleteSearchModal })));

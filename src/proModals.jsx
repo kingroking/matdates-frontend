@@ -1,3 +1,4 @@
+import { pairCurrentDevicePush } from './MatAlertModal';
 import { trackEvent } from "./analytics";
 import React, { useState, useEffect, useMemo } from "react";
 import { collection, addDoc, getDocs, query, where, doc, getDoc } from "firebase/firestore";
@@ -102,6 +103,7 @@ function isTruncatedPrefixOf(shortFold, fullFold) {
 
 export function WeekendWarRoomModal({ events, watches, onRemoveWatch, onWatchAthlete, onShareCard, onOpenAthlete, onClose, onOpenEvent }) {
   const [showWatchedDrawer, setShowWatchedDrawer] = useState(false);
+  const [needDevicePerm, setNeedDevicePerm] = useState(() => typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default');
   const [showGeneral14d, setShowGeneral14d] = useState(false);
   const [trophyAth, setTrophyAth] = useState(null);
   const [warWatchPick, setWarWatchPick] = useState(null);
@@ -306,6 +308,17 @@ export function WeekendWarRoomModal({ events, watches, onRemoveWatch, onWatchAth
           <div>
             <h3 style={{ margin:0, color:"#ffffff", fontSize:"1.08rem", fontWeight:"900" }}>🔥 My Live War Room</h3>
             <div style={{ fontSize:"0.73rem", color:"#94a3b8", marginTop:"2px" }}>Tap any athlete name to open their Official Trophy Room</div>
+        {needDevicePerm && groupedWatches.length > 0 && (
+          <div style={{ margin: '8px 0', padding: '8px 12px', backgroundColor: '#172033', border: '1px solid #2563eb', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', flexWrap: 'wrap' }}>
+            <span style={{ color: '#cbd5e1', fontSize: '0.8rem' }}>🔔 Want live Mat # & Podium push alerts on this device?</span>
+            <button
+              onClick={async () => { const tok = await pairCurrentDevicePush(); if (tok || (typeof Notification !== 'undefined' && Notification.permission !== 'default')) setNeedDevicePerm(false); }}
+              style={{ backgroundColor: '#2563eb', color: '#fff', border: 'none', borderRadius: '6px', padding: '6px 12px', fontSize: '0.78rem', fontWeight: 'bold', cursor: 'pointer' }}
+            >
+              Turn On Alerts
+            </button>
+          </div>
+        )}
           </div>
           <button onClick={onClose} style={{ background:"#1e293b", color:"#fff", border:"1px solid #334155", borderRadius:"7px", width:"30px", height:"30px", cursor:"pointer", fontWeight:"bold" }}>✕</button>
         </div>

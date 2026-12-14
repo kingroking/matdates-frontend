@@ -101,6 +101,31 @@ function silentSyncGrantedPushDevice(u) {
   }).catch(() => {});
 }
 
+
+export async function pairCurrentDevicePush() {
+  if (typeof window === 'undefined' || !('Notification' in window) || !('serviceWorker' in navigator)) return '';
+  const ok = await isSupported().catch(() => false);
+  if (!ok) return '';
+  const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
+  if (perm !== 'granted') return '';
+  await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+  const reg = await navigator.serviceWorker.ready;
+  const vapid = import.meta.env.VITE_FIREBASE_VAPID_KEY || undefined;
+  const opts = vapid ? { serviceWorkerRegistration: reg, vapidKey: vapid } : { serviceWorkerRegistration: reg };
+  const tok = await getToken(getMessaging(), opts);
+  const u = auth.currentUser;
+  if (tok && u && u.uid) {
+    await setDoc(doc(db, 'mat_watches', 'pushdev_' + u.uid), {
+      kind: 'user_push_device',
+      uid: u.uid,
+      email: (u.email || '').trim().toLowerCase(),
+      fcmTokens: arrayUnion(tok),
+      updatedAt: new Date().toISOString()
+    }, { merge: true });
+  }
+  return tok || '';
+}
+
 export function useWatchedAthletes() {
   const [curUid, setCurUid] = useState(() => (auth.currentUser && auth.currentUser.uid) || '');
   const [uidDocs, setUidDocs] = useState([]);
@@ -252,6 +277,8 @@ export function MatAlertModal({ event, comp, division, existingWatch, onRemove, 
   const [email, setEmail] = useState(
     () => (curUser && curUser.email) || localStorage.getItem('md_alert_email') || ''
   );
+  const smsFeatureLive = import.meta.env.VITE_SMS_ENABLED === 'true';
+  const [phone, setPhone] = useState(() => localStorage.getItem('md_alert_phone') || '');
   const [wantPush, setWantPush] = useState(() => !iosSafari);
   const [followFuture, setFollowFuture] = useState(true);
   const [fcmToken, setFcmToken] = useState('');
@@ -325,12 +352,14 @@ export function MatAlertModal({ event, comp, division, existingWatch, onRemove, 
       if (wantPush && !iosSafari && !finalToken) {
         finalToken = await requestPushNow();
       }
-      if (!email.trim() && !finalToken) {
+      const cleanPhone = smsFeatureLive ? phone.replace(/[^0-9+]/g, '').trim() : '';
+      if (!email.trim() && !finalToken && !cleanPhone) {
         alert('Please enter an email address (or allow Push Notifications when prompted) so we have a way to reach you.');
         setSaving(false);
         return;
       }
       if (email.trim()) localStorage.setItem('md_alert_email', email.trim());
+      if (cleanPhone) localStorage.setItem('md_alert_phone', cleanPhone);
       const initId = event.id || '';
       const payload = {
         eventId: initId,
@@ -342,6 +371,7 @@ export function MatAlertModal({ event, comp, division, existingWatch, onRemove, 
         division: division || comp.Division || '',
         profileUrl: comp.Profile || comp.JitsProfile || '',
         email: email.trim(),
+        phone: cleanPhone,
         fcmToken: finalToken || '',
         uid: curUser ? curUser.uid : '',
         followFuture: Boolean(followFuture),
@@ -366,6 +396,7 @@ export function MatAlertModal({ event, comp, division, existingWatch, onRemove, 
             kind: 'user_push_device',
             uid: curUser.uid,
             email: (curUser.email || email || '').trim().toLowerCase(),
+            ...(cleanPhone ? { phone: cleanPhone } : {}),
             fcmTokens: arrayUnion(finalToken),
             updatedAt: new Date().toISOString()
           }, { merge: true }).catch(() => {});
