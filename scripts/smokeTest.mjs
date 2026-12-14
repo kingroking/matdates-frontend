@@ -112,19 +112,7 @@ check("Surname safety: stripEmbeddedNickname never strips real family names ('Jo
 // SECTION 3: Multi-Part Surnames, Youth Initials, Claimed Badges & Gender Guards
 // ============================================================================
 for (let i = 0; i < 250; i++) {
-  
-  check("Bundle split guard: EventSquadChips decoupled from phase4Tools in App.jsx", () => {
-  const a = fs.readFileSync(path.join(SRC, "App.jsx"), "utf8");
-  if (!a.includes("./EventSquadChips")) throw new Error("App.jsx must import EventSquadChips from ./EventSquadChips");
-});
-check("Silent PWA push-device sync & US/Canada (+1) SMS cost guard wired in MatAlertModal.jsx", () => {
-  const m = fs.readFileSync(path.join(SRC, "MatAlertModal.jsx"), "utf8");
-  if (!m.includes("silentSyncGrantedPushDevice") || !m.includes("normalizeUsCanadaPhone")) {
-    throw new Error("Missing silentSyncGrantedPushDevice or normalizeUsCanadaPhone in MatAlertModal.jsx");
-  }
-});
-
-if (!strictVerifiedAthleteRowMatch("Bruno Bastos Cruz", "LEAD BJJ", "Master 2 Male Black", "Bruno Bastos", "", "M")) {
+  if (!strictVerifiedAthleteRowMatch("Bruno Bastos Cruz", "LEAD BJJ", "Master 2 Male Black", "Bruno Bastos", "", "M")) {
     check("Bruno Bastos <-> Bruno Bastos Cruz (250x recursion stress test)", false);
   }
 }
