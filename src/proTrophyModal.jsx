@@ -6,7 +6,7 @@ const TrophyShareStudioModal = React.lazy(() => import("./trophyShareStudio"));
 import { collection, doc, getDoc, getDocs, setDoc, query, where, arrayUnion } from "firebase/firestore";
 import { db, auth } from "./firebase";
 import { addDoc } from "firebase/firestore";
-import { foldStr, athBucket, athBucketsForQuery, smartAthleteMatch, matchesYouthInitial, computeEliteSpotlight, findProAthlete, resolveBjjHeroesUrl, PRO_SUPERFIGHTS, BJJ_BELT_GROUPS, normalizeBeltValue, getBeltVisualSpec, universalGymKey, inferTargetGender, strictVerifiedAthleteRowMatch, cleanAcademyName, dedupeVerifiedMedals, getCachedShardItems, getCachedQueryOnce, athTurboHashesForAthlete, getCachedAp3Bucket, resolveNicknameHit } from "./proHubData";
+import { foldStr, athBucket, athBucketsForQuery, smartAthleteMatch, matchesYouthInitial, computeEliteSpotlight, findProAthlete, resolveBjjHeroesUrl, PRO_SUPERFIGHTS, BJJ_BELT_GROUPS, normalizeBeltValue, getBeltVisualSpec, universalGymKey, inferTargetGender, strictVerifiedAthleteRowMatch, cleanAcademyName, dedupeVerifiedMedals, getCachedShardItems, getCachedQueryOnce, athTurboHashesForAthlete, getCachedAp3Bucket, resolveNicknameHit, academiesCompatibleForMerge } from "./proHubData";
 
 let _trLiveEvDates = null;
 function loadTrEventDates(dbRef, collectionFn, getDocsFn) {
@@ -803,6 +803,14 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
     });
 
     const targetAcadKey = typeof universalGymKey === "function" ? universalGymKey((activeAth?.academy || activeAth?.Academy || activeAth?.a || "")) : "";
+    const knownEvDivs = [
+      ...((activeAth?.events || []).map(e => e.d || e.division || "")),
+      ...((activeAth?.histEvents || []).map(e => e.d || e.division || "")),
+      activeAth?.division || activeAth?.belt || ""
+    ].join(" ").toLowerCase();
+    const targetIsFemale = /\b(female|girls?|women)\b/.test(knownEvDivs) && !/\b(male|boys?|men)\b/.test(knownEvDivs.replace(/\bfemale\b/g, "").replace(/\bwomen\b/g, ""));
+    const targetIsMale = /\b(male|boys?|men)\b/.test(knownEvDivs.replace(/\bfemale\b/g, "").replace(/\bwomen\b/g, "")) && !/\b(female|girls?|women)\b/.test(knownEvDivs);
+    const targetIsYouth = Boolean(activeAth?._hasYouth) || (/\b(kids?|youth|pee-?wee|junior|teen|juvenile|boys?|girls?|grey|gray|yellow|orange|green)\b/.test(knownEvDivs) && !/\b(adult|master|black|brown|purple)\b/.test(knownEvDivs));
 
     const pullLiveMats = () => {
       Promise.all(Array.from(p2Set).slice(0, 4).map(p2 => getDoc(doc(db, "event_competitors", "livemat_" + p2)).catch(() => null)))
@@ -822,15 +830,30 @@ export function AthleteTrophyRoomModal({ athlete, onClose, onBack, backLabel = '
             const iLast = iToks[iToks.length - 1];
             const iSig = iToks.filter(t => t.length >= 3);
 
+            const divLow = String(it.div || "").toLowerCase();
+            if (divLow) {
+              const rowHasFemale = /\b(female|girls?|women)\b/.test(divLow);
+              const rowHasMale = /\b(male|boys?|men)\b/.test(divLow.replace(/\bfemale\b/g, "").replace(/\bwomen\b/g, ""));
+              if (targetIsFemale && rowHasMale && !rowHasFemale) return;
+              if (targetIsMale && rowHasFemale && !rowHasMale) return;
+              const rowIsAdultOrMaster = /\b(adult|master\s*\d*|black\s+belt|brown\s+belt|purple\s+belt)\b/.test(divLow) && !/\b(kids?|youth|teen|junior|pee-?wee|boys?|girls?)\b/.test(divLow);
+              if (targetIsYouth && rowIsAdultOrMaster) return;
+            }
+            const rowIsInit = iRaw[0].length === 1;
+            const acadCompatible = () => {
+              if (!targetAcadKey || typeof universalGymKey !== "function") return true;
+              const itAk = universalGymKey(it.a || "");
+              if (!itAk) return true;
+              if (itAk === targetAcadKey || itAk.includes(targetAcadKey) || targetAcadKey.includes(itAk)) return true;
+              if (typeof academiesCompatibleForMerge === "function" && academiesCompatibleForMerge(activeAth?.academy || activeAth?.Academy || "", it.a || "")) return true;
+              return false;
+            };
+
             const matched = candSpecs.some(cs => {
-              if (inf === cs.full) return true;
-              if (cs.isInit) {
-                if (!iRaw[0].startsWith(cs.firstW) || iLast !== cs.lastTok) return false;
-                if (targetAcadKey && it.a && typeof universalGymKey === "function") {
-                  const itAk = universalGymKey(it.a);
-                  if (itAk && itAk !== targetAcadKey && !itAk.includes(targetAcadKey) && !targetAcadKey.includes(itAk)) return false;
-                }
-                return true;
+              if (inf === cs.full) return !rowIsInit || acadCompatible();
+              if (cs.isInit || rowIsInit) {
+                if (!firstNamesCompatible(cs.firstW, iRaw[0]) || iLast !== cs.lastTok) return false;
+                return acadCompatible();
               }
               if (firstNamesCompatible(cs.firstW, iRaw[0])) {
                 if (cs.lastTok === iLast) return true;

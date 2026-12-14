@@ -431,4 +431,11 @@ check(
   expectedHubs.every(h => !/cookie preferences|onetrust|courtyard by marriott/i.test(fs.readFileSync(path.join(FE, "public/tournaments", h), "utf8")))
 );
 
+check(
+  "Trophy Room Live Mat Banner enforces symmetric initial/academy, gender & youth-vs-adult collision guards",
+  trSrc.includes("const rowIsInit = iRaw[0].length === 1") &&
+  trSrc.includes("rowIsAdultOrMaster") &&
+  trSrc.includes("targetIsFemale && rowHasMale")
+);
+
 console.log(`\n🎉 ALL ${passed}/${passed} MATDATES MASTER GUARDRAIL CHECKS PASSED — SAFE TO DEPLOY!\n`);
